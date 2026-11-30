@@ -462,3 +462,50 @@ fn leftovers_from_a_killed_restore_are_not_backed_up_and_get_removed() {
     assert!(out.contains("leftover"), "{out}");
     assert!(!leftover.exists());
 }
+
+#[test]
+fn prune_keeps_the_latest_pinned_and_configured_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    fs::write(
+        pc.home.join("config.toml"),
+        "[retention]\nkeep_last = 2\nkeep_daily_days = 0\n",
+    )
+    .unwrap();
+    let saves = dir.path().join("saves");
+    pc.ok(&["game", "add", "Game"]);
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        write(&saves.join("slot.sav"), &format!("progress {i}"));
+        if i == 0 {
+            pc.ok(&["saves", "set", "Game", saves.to_str().unwrap()]);
+        }
+        ids.push(version_id(&pc.ok(&["backup", "Game"])));
+    }
+    pc.ok(&["pin", "Game", &ids[0]]);
+
+    let dry = pc.ok(&["prune", "--dry-run"]);
+    assert!(dry.contains("would delete 2 version(s)"), "{dry}");
+    assert_eq!(pc.ok(&["history", "Game"]).lines().count(), 6);
+
+    let done = pc.ok(&["prune", "Game"]);
+    assert!(done.contains("deleted 2 version(s)"), "{done}");
+    let history = pc.ok(&["history", "Game"]);
+    let kept: Vec<&str> = history.lines().skip(1).map(|l| &l[..8]).collect();
+    assert_eq!(
+        kept,
+        [ids[4].as_str(), ids[3].as_str(), ids[0].as_str()],
+        "{history}"
+    );
+    // The kept versions still restore.
+    pc.ok(&["restore", "Game", &ids[0]]);
+    assert_eq!(read(&saves.join("slot.sav")), "progress 0");
+}
+
+#[test]
+fn retention_settings_are_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    fs::write(pc.home.join("config.toml"), "[retention]\nkeep_last = -1\n").unwrap();
+    assert!(pc.fails(&["prune"]).contains("config.toml"));
+}

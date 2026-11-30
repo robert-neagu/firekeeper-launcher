@@ -77,6 +77,15 @@ enum Command {
     },
     /// Pin a version so it is never cleaned up.
     Pin(VersionArgs),
+    /// Delete old versions and recovery folders, as set in config.toml.
+    /// Pinned versions and the latest version are always kept.
+    Prune {
+        /// Game title or ID. Default: every game.
+        game: Option<String>,
+        /// Show what would be deleted without deleting.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Unpin a version.
     Unpin(VersionArgs),
 }
@@ -216,6 +225,9 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             force,
         } => commands::sync::undo(&app, &recovery, dry_run, force).await,
         Command::History { game } => commands::sync::history(&app, &game).await,
+        Command::Prune { game, dry_run } => {
+            commands::sync::prune(&app, game.as_deref(), dry_run).await
+        }
         Command::Pin(args) => {
             commands::sync::set_pinned(&app, &args.game, &args.version, true).await
         }

@@ -355,7 +355,7 @@ The server is one Rust binary (axum, SQLite via sqlx) shipped as a Docker image 
   blobs/ab/cd/abcd...   # content-addressed by BLAKE3 hash, zstd-compressed
 ```
 
-Retention keeps the last 20 versions per game plus one per day for 30 days, and never deletes pinned versions. The limits are configurable. A nightly job removes blobs no version refers to.
+Retention keeps the last 20 versions per game plus one per day for 30 days, and never deletes pinned versions. The limits are configurable. A nightly job removes blobs no version refers to. The same rules (in `firekeeper_saves::retention`) run on the client for the local backend through `firekeeper prune`: keep the latest version, every pinned version, the newest `keep_last`, and the newest of each UTC day for `keep_daily_days`, then remove unreferenced blobs. Recovery folders are pruned in the same command: a folder is kept if it is among the newest 10 for its game or younger than 30 days, a game's newest folder is always kept, and unreadable folders are never removed. Pruning only runs when asked, never automatically after a backup.
 
 **Deployment.** `docker run -v firekeeper-data:/data -p 8710:8710 ghcr.io/<owner>/firekeeper-server`, plus a `docker-compose.yml` in the repo. The server speaks plain HTTP and expects TLS from a reverse proxy or tunnel. The docs include Caddy, Tailscale and Cloudflare Tunnel examples. Back up `/data` and you have every save.
 

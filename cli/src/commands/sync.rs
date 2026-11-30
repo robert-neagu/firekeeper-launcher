@@ -540,3 +540,66 @@ pub async fn set_pinned(app: &App, query: &str, version: &str, pinned: bool) -> 
     );
     Ok(())
 }
+
+/// `prune`.
+pub async fn prune(app: &App, query: Option<&str>, dry_run: bool) -> Result<()> {
+    let games: Vec<&crate::library::LibraryGame> = match query {
+        Some(q) => vec![app.library.find(q)?],
+        None => app.library.games().iter().collect(),
+    };
+    let storage = app.storage()?;
+    let versions = app.config.retention_policy();
+    let recovery = app.config.recovery_policy();
+    let recovery_root = app.recovery_root();
+    let now = Timestamp::now();
+    let verb = if dry_run { "would delete" } else { "deleted" };
+    let mut blobs = 0;
+    for game in games {
+        let id = game.game.id;
+        let report = firekeeper_saves::retention::prune_versions(
+            storage.as_ref(),
+            id,
+            &versions,
+            now,
+            dry_run,
+        )
+        .await?;
+        blobs += report.blobs_removed;
+        let rec = firekeeper_saves::retention::prune_recoveries(
+            &recovery_root,
+            id,
+            &recovery,
+            now,
+            dry_run,
+        )
+        .await
+        .with_context(|| format!("cannot clean {}", recovery_root.display()))?;
+        println!(
+            "{}: {verb} {} version(s) and {} recovery folder(s)",
+            game.game.title,
+            report.deleted.len(),
+            rec.removed.len()
+        );
+        for v in &report.deleted {
+            println!("  version {}", short_version(*v));
+        }
+        for path in &rec.removed {
+            println!("  recovery {}", path.display());
+        }
+        for v in &report.refused {
+            println!(
+                "  kept version {} (the storage refused to delete it)",
+                short_version(*v)
+            );
+        }
+        for path in &rec.unreadable {
+            println!("  kept {} (not a readable recovery folder)", path.display());
+        }
+    }
+    if dry_run {
+        println!("Dry run: nothing was deleted.");
+    } else if blobs > 0 {
+        println!("Removed {blobs} unused blob(s).");
+    }
+    Ok(())
+}
