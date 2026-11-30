@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to this project are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/).
+Breaking changes to traits in `firekeeper-core` are always listed.
+
+## [Unreleased]
+
+### Added
+
+- Cargo workspace with the `firekeeper-core` crate.
+- Repository tooling: `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.editorconfig`, `.gitattributes`.
+- Design document in `docs/design.md`.
