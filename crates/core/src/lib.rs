@@ -43,7 +43,7 @@ pub mod testing;
 pub use error::{Error, Result};
 pub use events::{Event, EventBus, EventReceiver, SyncResult};
 pub use locator::{PathContext, SaveLocator};
-pub use paths::{DeviceDirs, Placeholder, TemplateError};
+pub use paths::{DeviceDirs, Placeholder, ResolvedPaths, TemplateError};
 pub use registry::Registry;
 pub use runner::{GameExit, Runner, RunningGame};
 pub use source::{CatalogSource, Release, ReleaseAsset};

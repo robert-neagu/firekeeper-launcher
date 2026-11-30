@@ -12,7 +12,7 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-use crate::{Os, PathContext, PathTemplate, RunnerConfig};
+use crate::{Os, PathContext, PathTemplate, RunnerConfig, SaveSpec};
 
 /// A placeholder that can start a [`PathTemplate`].
 ///
@@ -398,6 +398,36 @@ impl PathTemplate {
             return Ok(PathTemplate::new("/"));
         }
         Ok(PathTemplate::new(parts.join("/")))
+    }
+}
+
+/// The result of resolving every path in a [`SaveSpec`] on one device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedPaths {
+    /// Paths that resolved, in spec order. They may still contain glob
+    /// characters and may not exist.
+    pub paths: Vec<PathBuf>,
+    /// Templates whose placeholder has no value on this device. Normal: a
+    /// Windows path does not apply to a native Linux game.
+    pub not_applicable: Vec<PathTemplate>,
+    /// Templates that are malformed, with the reason.
+    pub invalid: Vec<(PathTemplate, TemplateError)>,
+}
+
+impl SaveSpec {
+    /// Resolves every path in the spec. Paths that do not apply here or are
+    /// malformed are reported, not fatal, so one bad entry never hides the
+    /// rest.
+    pub fn resolve_paths(&self, ctx: &PathContext) -> ResolvedPaths {
+        let mut out = ResolvedPaths::default();
+        for template in &self.paths {
+            match template.resolve(ctx) {
+                Ok(path) => out.paths.push(path),
+                Err(TemplateError::NotAvailable(_)) => out.not_applicable.push(template.clone()),
+                Err(err) => out.invalid.push((template.clone(), err)),
+            }
+        }
+        out
     }
 }
 
@@ -799,6 +829,26 @@ mod tests {
             template.resolve(&ctx).unwrap(),
             PathBuf::from("D:\\Games\\saves")
         );
+    }
+
+    #[test]
+    fn resolve_paths_sorts_results() {
+        let ctx = PathContext::new().with("home", "/home/deck");
+        let spec = SaveSpec {
+            source: crate::SaveSource::Manual,
+            paths: vec![
+                PathTemplate::new("<home>/a"),
+                PathTemplate::new("<winDocuments>/b"),
+                PathTemplate::new("<home>/../c"),
+            ],
+            include: vec![],
+            exclude: vec![],
+            registry: vec![],
+        };
+        let resolved = spec.resolve_paths(&ctx);
+        assert_eq!(resolved.paths.len(), 1);
+        assert_eq!(resolved.not_applicable, [PathTemplate::new("<winDocuments>/b")]);
+        assert_eq!(resolved.invalid.len(), 1);
     }
 
     #[test]
