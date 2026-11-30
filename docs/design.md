@@ -89,7 +89,7 @@ Six types in the `core` crate carry everything. Every other crate depends on `co
 pub struct Game {
     pub id: GameId,
     pub title: String,
-    pub kind: GameKind,             // Native | Emulated { emulator, rom } | CatalogApp { entry }
+    pub kind: GameKind,             // Native | Emulated { emulator, game_key } | CatalogApp { entry }
     pub save_spec: Option<SaveSpec>,
     pub cover: Option<ArtworkRef>,
     pub created_at: Timestamp,
@@ -101,6 +101,7 @@ pub struct Install {
     pub device: DeviceId,
     pub root: PathBuf,              // install directory on this device
     pub launch: LaunchSpec,         // executable, args, env, working dir, runner (native / Proton / Wine)
+    pub rom: Option<PathBuf>,       // game file for emulated games; per device, like root
     pub version: Option<String>,    // release tag for catalog apps
 }
 
@@ -133,6 +134,7 @@ pub struct CatalogEntry { pub id: String, pub title: String, pub repo: RepoRef, 
 Key decisions:
 
 - `Game` and `Install` are separate, so one game can be installed on several PCs at different paths while sharing one save history.
+- An emulated game's ROM location lives on `Install`, because it differs per device. `Game` keeps only the emulator ID and the game key the profile uses to find its saves.
 - Paths are stored as templates (`<home>`, `<winDocuments>`, `<xdgData>`, `<root>` for the install folder) and resolved per device. This is what lets a save made on Windows restore on Linux under Proton.
 - `SaveVersion.parent` forms a history chain per game. A new upload whose parent is not the current head is a conflict.
 - File contents are hashed with BLAKE3, so unchanged files are never re-uploaded and the server stores each blob once.

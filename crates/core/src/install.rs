@@ -57,6 +57,10 @@ pub struct Install {
     pub root: PathBuf,
     /// How to start it.
     pub launch: LaunchSpec,
+    /// The game file the emulator loads on this device. `None` for games
+    /// that are not emulated.
+    #[serde(default)]
+    pub rom: Option<PathBuf>,
     /// Release tag, for catalog apps.
     pub version: Option<String>,
 }

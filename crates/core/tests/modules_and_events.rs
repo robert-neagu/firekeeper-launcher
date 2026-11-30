@@ -34,6 +34,7 @@ fn install(game: &Game) -> Install {
             working_dir: None,
             runner: RunnerConfig::Native,
         },
+        rom: None,
         version: None,
     }
 }

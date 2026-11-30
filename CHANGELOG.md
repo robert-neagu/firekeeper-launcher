@@ -12,6 +12,6 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 - Cargo workspace with the `firekeeper-core` crate.
 - Repository tooling: `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.editorconfig`, `.gitattributes`.
 - Design document in `docs/design.md`.
-- Core data model in `firekeeper-core`: ID types (UUIDv7), `Timestamp`, `Hash`, `Game`, `Install`, `LaunchSpec`, `SaveSpec`, `SaveVersion`, `FileEntry`, `RelPath`, `Device`, `CatalogEntry`.
+- Core data model in `firekeeper-core`: ID types (UUIDv7), `Timestamp`, `Hash`, `Game`, `Install`, `LaunchSpec`, `SaveSpec`, `SaveVersion`, `FileEntry`, `RelPath`, `Device`, `CatalogEntry`. An emulated game's ROM path is stored per device on `Install`.
 - Module traits `StorageBackend`, `SaveLocator`, `CatalogSource` and `Runner`, the `Registry`, the `EventBus` and in-memory fakes in `firekeeper_core::testing` (feature `testing`).
 - CI on GitHub Actions: formatting, clippy and tests on Linux and Windows, plus a minimum-Rust-version check.

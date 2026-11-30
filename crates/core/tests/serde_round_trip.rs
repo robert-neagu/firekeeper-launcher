@@ -42,7 +42,7 @@ fn game_round_trips_for_every_kind() {
         GameKind::Native,
         GameKind::Emulated {
             emulator: "retroarch".into(),
-            rom: PathTemplate::new("<home>/roms/game.sfc"),
+            game_key: "game.sfc".into(),
         },
         GameKind::CatalogApp {
             entry: "zelda64recomp".into(),
@@ -85,6 +85,7 @@ fn install_round_trips_for_every_runner() {
                 working_dir: None,
                 runner,
             },
+            rom: Some(PathBuf::from("/roms/game.sfc")),
             version: Some("v1.2.0".into()),
         });
     }

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GameId, Hash, PathTemplate, SaveSpec, Timestamp};
+use crate::{GameId, Hash, SaveSpec, Timestamp};
 
 /// What kind of game this is, which decides how it is launched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,8 +14,10 @@ pub enum GameKind {
     Emulated {
         /// Emulator profile ID, such as `retroarch` or `dolphin`.
         emulator: String,
-        /// The game file the emulator loads, as a portable path.
-        rom: PathTemplate,
+        /// How the emulator profile identifies this game: a ROM file name,
+        /// game ID or title ID. The ROM's location is per device, on
+        /// [`crate::Install::rom`].
+        game_key: String,
     },
     /// An app installed from a catalog entry or a repo URL.
     CatalogApp {
