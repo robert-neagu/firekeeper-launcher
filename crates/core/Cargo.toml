@@ -1,0 +1,14 @@
+[package]
+name = "firekeeper-core"
+description = "Shared types, traits, registry, event bus and test fakes for Firekeeper Launcher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
