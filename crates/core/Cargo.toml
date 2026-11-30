@@ -10,6 +10,8 @@ authors.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+# Only for the fakes, so they can check blob hashes like real backends.
+blake3 = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true
 time.workspace = true
@@ -18,7 +20,7 @@ uuid.workspace = true
 
 [features]
 # Fake implementations of every trait, for other crates' tests.
-testing = []
+testing = ["dep:blake3"]
 
 [dev-dependencies]
 # Turn on the `testing` feature for this crate's own integration tests.

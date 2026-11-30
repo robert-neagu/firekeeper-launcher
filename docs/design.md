@@ -156,6 +156,9 @@ pub trait StorageBackend: Send + Sync {
     async fn put_blob(&self, hash: Hash, data: BlobStream) -> Result<()>;
     async fn get_blob(&self, hash: Hash) -> Result<BlobStream>;
     async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome>; // Ok | Conflict { head }
+    async fn set_pinned(&self, game: GameId, version: VersionId, pinned: bool) -> Result<()>;
+    async fn delete_version(&self, game: GameId, version: VersionId) -> Result<()>; // never pinned, never the head
+    async fn remove_unreferenced_blobs(&self) -> Result<u64>;
 }
 
 /// Turns a game into concrete save paths on this device.
@@ -186,6 +189,7 @@ Rules that keep modules independent:
 - No module reads another module's config. Each one gets its own config section, validated with a schema it publishes.
 - Every trait has a fake implementation in `core::testing`, so each crate's tests run without a network, a server or real games.
 - Fakes are behind the `testing` feature of `firekeeper-core`; crates enable it in their `[dev-dependencies]`.
+- Storage backends never trust a client's hash: `put_blob` re-hashes the bytes and rejects a mismatch. `delete_version` refuses pinned versions and the current head, and leaves blobs to `remove_unreferenced_blobs`, which keeps recently uploaded blobs for a grace period. The fake storage follows the same rules, using BLAKE3 only when the `testing` feature is on.
 - All traits share one `core::Error` type. `BlobStream` is a boxed `tokio::io::AsyncRead`, so blobs never have to fit in memory. Async traits use `async-trait` so they can be stored as `Arc<dyn Trait>` in the `Registry`.
 - The `Registry` keeps modules in registration order and rejects duplicate IDs. Save detection asks locators in that order.
 - Trait changes follow semver for the `core` crate. Breaking changes bump the major version and are listed in `CHANGELOG.md`.

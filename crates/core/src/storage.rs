@@ -5,7 +5,7 @@ use std::pin::Pin;
 use async_trait::async_trait;
 use tokio::io::AsyncRead;
 
-use crate::{GameId, Hash, Result, SaveVersion};
+use crate::{GameId, Hash, Result, SaveVersion, VersionId};
 
 /// A stream of blob bytes. Blobs can be large, so they are never required to
 /// fit in memory.
@@ -42,6 +42,12 @@ pub trait StorageBackend: Send + Sync {
     async fn missing_blobs(&self, hashes: &[Hash]) -> Result<Vec<Hash>>;
 
     /// Stores a blob. Storing a blob that already exists is not an error.
+    ///
+    /// Backends must hash the bytes they receive with BLAKE3 and reject the
+    /// blob with [`crate::Error::InvalidData`] if the result is not `hash`,
+    /// storing nothing. A blob store that trusts the client's hash can be
+    /// corrupted by one bad upload.
+    // TODO(step 1.5): add a conformance test that uploads mismatched bytes.
     async fn put_blob(&self, hash: Hash, data: BlobStream) -> Result<()>;
 
     /// Reads a blob. Returns [`crate::Error::NotFound`] if it does not exist.
@@ -51,4 +57,27 @@ pub trait StorageBackend: Send + Sync {
     ///
     /// Every blob in the version's manifest must already be stored.
     async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome>;
+
+    /// Pins or unpins a version. Pinned versions are never deleted.
+    ///
+    /// Returns [`crate::Error::NotFound`] if the game has no such version.
+    async fn set_pinned(&self, game: GameId, version: VersionId, pinned: bool) -> Result<()>;
+
+    /// Deletes one version's metadata. Its blobs stay until
+    /// [`Self::remove_unreferenced_blobs`] runs.
+    ///
+    /// Returns [`crate::Error::NotAllowed`] if the version is pinned or is the
+    /// current head, so deleting can never move the head, and
+    /// [`crate::Error::NotFound`] if the game has no such version.
+    async fn delete_version(&self, game: GameId, version: VersionId) -> Result<()>;
+
+    /// Removes every blob that no stored version refers to, and returns how
+    /// many were removed.
+    ///
+    /// A blob uploaded for a commit that has not happened yet is unreferenced
+    /// too. Backends should keep blobs uploaded within a grace period (their
+    /// own config) so an upload in progress is not broken. If one is removed
+    /// anyway, the commit fails with [`crate::Error::InvalidData`] and the
+    /// client uploads it again, so no save data is lost.
+    async fn remove_unreferenced_blobs(&self) -> Result<u64>;
 }

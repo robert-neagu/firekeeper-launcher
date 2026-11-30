@@ -15,8 +15,13 @@ use tokio::sync::oneshot;
 use crate::{
     BlobStream, CatalogEntry, CatalogSource, CommitOutcome, Error, Game, GameExit, GameId, Hash,
     Install, LaunchSpec, PathContext, Release, Result, Runner, RunningGame, SaveLocator, SaveSpec,
-    SaveVersion, StorageBackend,
+    SaveVersion, StorageBackend, VersionId,
 };
+
+/// The BLAKE3 hash of `bytes`, for building test data.
+pub fn hash_of(bytes: &[u8]) -> Hash {
+    Hash::from_bytes(*blake3::hash(bytes).as_bytes())
+}
 
 /// Wraps bytes in a [`BlobStream`].
 pub fn blob_from_bytes(bytes: impl Into<Vec<u8>>) -> BlobStream {
@@ -44,9 +49,10 @@ struct StorageState {
     versions: HashMap<GameId, Vec<SaveVersion>>,
 }
 
-/// An in-memory [`StorageBackend`] with real conflict detection.
+/// An in-memory [`StorageBackend`] that follows the whole trait contract:
+/// it checks blob hashes, detects conflicts and refuses unsafe deletes.
 ///
-/// It does not check that blob bytes match their hash.
+/// Its grace period for unreferenced blobs is zero.
 #[derive(Default)]
 pub struct FakeStorage {
     state: Mutex<StorageState>,
@@ -93,6 +99,12 @@ impl StorageBackend for FakeStorage {
 
     async fn put_blob(&self, hash: Hash, data: BlobStream) -> Result<()> {
         let bytes = read_blob(data).await?;
+        let actual = hash_of(&bytes);
+        if actual != hash {
+            return Err(Error::InvalidData(format!(
+                "blob bytes hash to {actual}, not {hash}"
+            )));
+        }
         lock(&self.state).blobs.insert(hash, bytes);
         Ok(())
     }
@@ -131,6 +143,50 @@ impl StorageBackend for FakeStorage {
         }
         history.push(version);
         Ok(CommitOutcome::Committed)
+    }
+
+    async fn set_pinned(&self, game: GameId, version: VersionId, pinned: bool) -> Result<()> {
+        let mut state = lock(&self.state);
+        let found = state
+            .versions
+            .get_mut(&game)
+            .and_then(|history| history.iter_mut().find(|v| v.id == version))
+            .ok_or_else(|| Error::NotFound(format!("version {version} of game {game}")))?;
+        found.pinned = pinned;
+        Ok(())
+    }
+
+    async fn delete_version(&self, game: GameId, version: VersionId) -> Result<()> {
+        let mut state = lock(&self.state);
+        let not_found = || Error::NotFound(format!("version {version} of game {game}"));
+        let history = state.versions.get_mut(&game).ok_or_else(not_found)?;
+        let index = history
+            .iter()
+            .position(|v| v.id == version)
+            .ok_or_else(not_found)?;
+        if history[index].pinned {
+            return Err(Error::NotAllowed(format!("version {version} is pinned")));
+        }
+        if index + 1 == history.len() {
+            return Err(Error::NotAllowed(format!(
+                "version {version} is the current head"
+            )));
+        }
+        history.remove(index);
+        Ok(())
+    }
+
+    async fn remove_unreferenced_blobs(&self) -> Result<u64> {
+        let mut state = lock(&self.state);
+        let referenced: std::collections::HashSet<Hash> = state
+            .versions
+            .values()
+            .flatten()
+            .flat_map(|v| v.manifest.iter().map(|f| f.hash))
+            .collect();
+        let before = state.blobs.len();
+        state.blobs.retain(|hash, _| referenced.contains(hash));
+        Ok((before - state.blobs.len()) as u64)
     }
 }
 

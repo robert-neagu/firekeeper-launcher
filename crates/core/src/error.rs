@@ -10,6 +10,10 @@ pub enum Error {
     /// A module with this ID is already registered.
     #[error("a module with id {0:?} is already registered")]
     DuplicateId(String),
+    /// The operation would break a safety rule, such as deleting a pinned
+    /// version or the current head.
+    #[error("not allowed: {0}")]
+    NotAllowed(String),
     /// Input or stored data is malformed or inconsistent.
     #[error("invalid data: {0}")]
     InvalidData(String),

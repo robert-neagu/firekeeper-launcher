@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use firekeeper_core::testing::{
-    FakeCatalog, FakeLocator, FakeRunner, FakeStorage, blob_from_bytes, read_blob,
+    FakeCatalog, FakeLocator, FakeRunner, FakeStorage, blob_from_bytes, hash_of, read_blob,
 };
 use firekeeper_core::*;
 
@@ -125,7 +125,7 @@ fn detection_takes_the_first_locator_that_answers() {
 async fn storage_detects_conflicts_and_missing_blobs() {
     let storage = FakeStorage::new();
     let game = GameId::generate();
-    let hash = Hash::from_bytes([1; 32]);
+    let hash = hash_of(b"save");
 
     // Committing before the blob is uploaded fails.
     let first = version(game, None, vec![file(hash, 4)]);
@@ -170,6 +170,114 @@ async fn storage_detects_conflicts_and_missing_blobs() {
         .map(|v| v.id)
         .collect();
     assert_eq!(ids, [a.id, first.id]);
+}
+
+#[tokio::test]
+async fn storage_rejects_blobs_whose_bytes_do_not_match_the_hash() {
+    let storage = FakeStorage::new();
+    let claimed = hash_of(b"what the client said");
+    let result = storage
+        .put_blob(claimed, blob_from_bytes(*b"what it sent"))
+        .await;
+    assert!(matches!(result, Err(Error::InvalidData(_))));
+    assert_eq!(
+        storage.blob_count(),
+        0,
+        "a rejected blob must not be stored"
+    );
+}
+
+/// Builds a game with three versions, oldest first, each with its own blob.
+async fn three_versions(storage: &FakeStorage) -> (GameId, [SaveVersion; 3]) {
+    let game = GameId::generate();
+    let mut parent = None;
+    let mut out = Vec::new();
+    for contents in [&b"one"[..], b"two", b"three"] {
+        let hash = hash_of(contents);
+        storage
+            .put_blob(hash, blob_from_bytes(contents))
+            .await
+            .unwrap();
+        let v = version(game, parent, vec![file(hash, contents.len() as u64)]);
+        assert_eq!(
+            storage.commit(v.clone()).await.unwrap(),
+            CommitOutcome::Committed
+        );
+        parent = Some(v.id);
+        out.push(v);
+    }
+    (game, out.try_into().unwrap())
+}
+
+#[tokio::test]
+async fn pinned_versions_and_the_head_cannot_be_deleted() {
+    let storage = FakeStorage::new();
+    let (game, [oldest, middle, head]) = three_versions(&storage).await;
+
+    storage.set_pinned(game, oldest.id, true).await.unwrap();
+    let pinned = storage.delete_version(game, oldest.id).await;
+    assert!(matches!(pinned, Err(Error::NotAllowed(_))));
+
+    let is_head = storage.delete_version(game, head.id).await;
+    assert!(matches!(is_head, Err(Error::NotAllowed(_))));
+
+    // Unpinning makes it deletable again.
+    storage.set_pinned(game, oldest.id, false).await.unwrap();
+    storage.delete_version(game, oldest.id).await.unwrap();
+    storage.delete_version(game, middle.id).await.unwrap();
+
+    let left: Vec<_> = storage
+        .list_versions(game)
+        .await
+        .unwrap()
+        .iter()
+        .map(|v| v.id)
+        .collect();
+    assert_eq!(left, [head.id]);
+    assert_eq!(storage.head(game).await.unwrap().unwrap().id, head.id);
+}
+
+#[tokio::test]
+async fn pin_and_delete_report_missing_versions() {
+    let storage = FakeStorage::new();
+    let (game, _) = three_versions(&storage).await;
+    let unknown = VersionId::generate();
+    assert!(matches!(
+        storage.set_pinned(game, unknown, true).await,
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        storage.delete_version(game, unknown).await,
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        storage.delete_version(GameId::generate(), unknown).await,
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn unreferenced_blobs_are_removed_and_referenced_ones_kept() {
+    let storage = FakeStorage::new();
+    let (game, [oldest, _, head]) = three_versions(&storage).await;
+    assert_eq!(storage.blob_count(), 3);
+
+    // Nothing to remove while every blob is in use.
+    assert_eq!(storage.remove_unreferenced_blobs().await.unwrap(), 0);
+
+    storage.delete_version(game, oldest.id).await.unwrap();
+    assert_eq!(storage.remove_unreferenced_blobs().await.unwrap(), 1);
+    assert_eq!(storage.blob_count(), 2);
+
+    // The head's blob is still readable.
+    let head_hash = head.manifest[0].hash;
+    let bytes = read_blob(storage.get_blob(head_hash).await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(bytes, b"three");
+    // The removed one is gone.
+    let gone = storage.get_blob(oldest.manifest[0].hash).await;
+    assert!(matches!(gone, Err(Error::NotFound(_))));
 }
 
 #[tokio::test]
@@ -218,7 +326,7 @@ async fn events_flow_between_modules() {
             let event = sync_events.recv().await.unwrap();
             if let Event::GameExited { game, .. } = event {
                 let storage = sync_registry.storage("fake").unwrap();
-                let hash = Hash::from_bytes([9; 32]);
+                let hash = hash_of(b"progress");
                 storage
                     .put_blob(hash, blob_from_bytes(*b"progress"))
                     .await
