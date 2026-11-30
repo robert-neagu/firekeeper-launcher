@@ -12,3 +12,4 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 - Cargo workspace with the `firekeeper-core` crate.
 - Repository tooling: `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.editorconfig`, `.gitattributes`.
 - Design document in `docs/design.md`.
+- CI on GitHub Actions: formatting, clippy and tests on Linux and Windows, plus a minimum-Rust-version check.
