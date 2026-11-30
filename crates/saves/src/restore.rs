@@ -436,6 +436,46 @@ pub async fn restore(
     run(plan.game, &reason, &ops, Some(storage), recovery_root).await
 }
 
+/// What a recovery folder holds, for showing an undo before running it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryInfo {
+    /// The game it belongs to.
+    pub game: GameId,
+    /// When it was made.
+    pub created_at: Timestamp,
+    /// Why it was made, such as `restore of version …`.
+    pub reason: String,
+    /// Files an undo would put back (they existed before).
+    pub restores: Vec<PathBuf>,
+    /// Files an undo would remove (they did not exist before).
+    pub removes: Vec<PathBuf>,
+}
+
+/// Reads a recovery folder without changing anything.
+pub async fn read_recovery(recovery_dir: &Path) -> Result<RecoveryInfo, RestoreError> {
+    let manifest = load_recovery(recovery_dir).await?;
+    let (restores, removes): (Vec<_>, Vec<_>) =
+        manifest.entries.iter().partition(|e| e.backup.is_some());
+    Ok(RecoveryInfo {
+        game: manifest.game,
+        created_at: manifest.created_at,
+        reason: manifest.reason.clone(),
+        restores: restores.into_iter().map(|e| e.target.clone()).collect(),
+        removes: removes.into_iter().map(|e| e.target.clone()).collect(),
+    })
+}
+
+async fn load_recovery(recovery_dir: &Path) -> Result<RecoveryManifest, RestoreError> {
+    let bad = |reason: String| RestoreError::BadRecovery {
+        path: recovery_dir.to_path_buf(),
+        reason,
+    };
+    let bytes = fs::read(recovery_dir.join(RECOVERY_FILE))
+        .await
+        .map_err(|e| bad(e.to_string()))?;
+    serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))
+}
+
 /// Puts back the files saved in `recovery_dir` by an earlier restore.
 ///
 /// The current files are first saved into a new recovery folder under
@@ -448,12 +488,7 @@ pub async fn undo_restore(
         path: recovery_dir.to_path_buf(),
         reason,
     };
-    let manifest_path = recovery_dir.join(RECOVERY_FILE);
-    let bytes = fs::read(&manifest_path)
-        .await
-        .map_err(|e| bad(e.to_string()))?;
-    let manifest: RecoveryManifest =
-        serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
+    let manifest = load_recovery(recovery_dir).await?;
     let mut ops = Vec::new();
     for entry in manifest.entries {
         if !entry.target.is_absolute() {

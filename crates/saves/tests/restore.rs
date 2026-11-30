@@ -13,7 +13,8 @@ use firekeeper_core::{
     RelPath, SaveSource, SaveSpec, SaveVersion, StorageBackend, Timestamp, VersionId,
 };
 use firekeeper_saves::restore::{
-    FileAction, Problem, RestoreError, RestoreOptions, plan_restore, restore, undo_restore,
+    FileAction, Problem, RestoreError, RestoreOptions, plan_restore, read_recovery, restore,
+    undo_restore,
 };
 use firekeeper_saves::snapshot::{ScanOptions, scan};
 
@@ -190,9 +191,16 @@ async fn undo_puts_back_exactly_what_was_there_and_can_itself_be_undone() {
     let first = restore(&plan, &env.storage, &env.recovery).await.unwrap();
     assert_eq!(env.files(), map(STATE_A));
 
-    let undo = undo_restore(&first.recovery.unwrap(), &env.recovery)
-        .await
-        .unwrap();
+    let recovery_dir = first.recovery.unwrap();
+    let info = read_recovery(&recovery_dir).await.unwrap();
+    assert_eq!(info.game, env.game);
+    assert_eq!(
+        info.restores,
+        [env.saves().join("a.sav"), env.saves().join("c.sav")]
+    );
+    assert_eq!(info.removes, [env.saves().join("sub").join("b.sav")]);
+
+    let undo = undo_restore(&recovery_dir, &env.recovery).await.unwrap();
     assert_eq!(env.files(), map(STATE_B));
 
     undo_restore(&undo.recovery.unwrap(), &env.recovery)
