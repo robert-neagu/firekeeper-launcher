@@ -283,7 +283,7 @@ A catalog is one JSON file at a stable URL, usually in a git repo, so anyone can
 
 **Release resolution.** Firekeeper asks the host's releases API for the newest non-prerelease, picks the asset whose name matches the current platform's glob, downloads it to a staging folder, checks its size and any published checksum, then unpacks it into a versioned folder (`<library>/<id>/<tag>/`). The previous version is kept until the new one has launched once, so a bad update can be rolled back in one click.
 
-**Merging.** When two subscribed catalogs share an entry `id`, the one higher in the user's subscription order wins. Entries never execute code from a catalog: an entry can only name an asset pattern, an executable inside it, and paths.
+**Merging.** When two subscribed catalogs share an entry `id`, the one higher in the user's subscription order wins. Entries never execute code from a catalog: an entry can only name an asset pattern, an executable inside it, and paths. The executable is a validated relative path, so it can never point outside the install folder.
 
 **Trust.** The default catalog is always signed with minisign, and community catalogs can be. When a subscribed catalog changes an entry's repo or asset pattern, Firekeeper shows the change and waits for the user to accept it.
 

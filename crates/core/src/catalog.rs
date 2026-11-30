@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Glob, PathTemplate};
+use crate::{Glob, PathTemplate, RelPath};
 
 /// Where a project's source and releases are hosted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -70,7 +70,10 @@ pub struct AssetRule {
     #[serde(rename = "match")]
     pub pattern: Glob,
     /// Executable inside the unpacked asset, relative to the install folder.
-    pub exec: String,
+    ///
+    /// Catalogs are untrusted, so this is a [`RelPath`]: an entry that tries
+    /// to point outside the install folder fails to parse.
+    pub exec: RelPath,
 }
 
 /// Asset rules for each supported platform.
@@ -82,6 +85,8 @@ pub type AssetRules = BTreeMap<Platform, AssetRule>;
 pub enum EntryKind {
     /// A static recompilation of a console game.
     Recomp,
+    /// A decompilation of a console game, rebuilt as a native PC program.
+    Decomp,
     /// A source port of a PC game.
     Port,
     /// An original game.
@@ -146,6 +151,30 @@ mod tests {
         let linux = &entry.assets[&Platform::new("linux-x86_64")];
         assert_eq!(linux.pattern.as_str(), "*Linux*.zip");
         assert_eq!(entry.saves[0].as_str(), "<root>/saves");
+    }
+
+    #[test]
+    fn rejects_exec_paths_outside_the_install_folder() {
+        for exec in [
+            "../../bin/sh",
+            "/usr/bin/sh",
+            "C:/Windows/system32/cmd.exe",
+            "bin\\sh",
+        ] {
+            let json = serde_json::json!({ "match": "*.zip", "exec": exec });
+            assert!(
+                serde_json::from_value::<AssetRule>(json).is_err(),
+                "{exec:?} should be rejected"
+            );
+        }
+        let ok = serde_json::json!({ "match": "*.zip", "exec": "bin/game" });
+        assert!(serde_json::from_value::<AssetRule>(ok).is_ok());
+    }
+
+    #[test]
+    fn reads_decomp_entries() {
+        let kind: EntryKind = serde_json::from_str("\"decomp\"").unwrap();
+        assert_eq!(kind, EntryKind::Decomp);
     }
 
     #[test]

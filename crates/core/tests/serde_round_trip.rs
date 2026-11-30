@@ -154,7 +154,7 @@ fn catalog_entry_round_trips() {
             Platform::new("linux-x86_64"),
             AssetRule {
                 pattern: Glob::new("*linux*.tar.gz"),
-                exec: "example".into(),
+                exec: RelPath::new("bin/example").unwrap(),
             },
         )]),
         requires_user_files: vec![],
