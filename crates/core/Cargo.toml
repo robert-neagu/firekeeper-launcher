@@ -1,0 +1,32 @@
+[package]
+name = "firekeeper-core"
+description = "Shared types, traits, registry, event bus and test fakes for Firekeeper Launcher."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+# Only for the fakes, so they can check blob hashes like real backends.
+blake3 = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["sync", "io-util"] }
+uuid.workspace = true
+
+[features]
+# Fake implementations of every trait, for other crates' tests.
+testing = ["dep:blake3"]
+
+[dev-dependencies]
+# Turn on the `testing` feature for this crate's own integration tests.
+firekeeper-core = { path = ".", features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

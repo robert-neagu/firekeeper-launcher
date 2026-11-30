@@ -1,0 +1,6 @@
+# Normalise line endings so formatting checks behave the same on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary

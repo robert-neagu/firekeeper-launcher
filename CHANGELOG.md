@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/).
+Breaking changes to traits in `firekeeper-core` are always listed.
+
+## [Unreleased]
+
+### Added
+
+- Cargo workspace with the `firekeeper-core` crate.
+- Repository tooling: `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.editorconfig`, `.gitattributes`.
+- Design document in `docs/design.md`.
+- Core data model in `firekeeper-core`: ID types (UUIDv7), `Timestamp`, `Hash`, `Game`, `Install`, `LaunchSpec`, `SaveSpec`, `SaveVersion`, `FileEntry`, `RelPath`, `Device`, `CatalogEntry`. An emulated game's ROM path is stored per device on `Install`.
+- `StorageBackend::set_pinned`, `delete_version` and `remove_unreferenced_blobs`, and the `Error::NotAllowed` kind. Backends must reject blobs whose bytes do not match their hash.
+- `EntryKind::Decomp`. `AssetRule.exec` is a validated `RelPath`, so a catalog cannot point an executable outside the install folder.
+- `Event` and `SyncResult` are `#[non_exhaustive]`, so new events can be added without a breaking change.
+- Module traits `StorageBackend`, `SaveLocator`, `CatalogSource` and `Runner`, the `Registry`, the `EventBus` and in-memory fakes in `firekeeper_core::testing` (feature `testing`).
+- CI on GitHub Actions: formatting, clippy and tests on Linux and Windows, plus a minimum-Rust-version check.

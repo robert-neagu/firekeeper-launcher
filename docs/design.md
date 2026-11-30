@@ -1,0 +1,382 @@
+# Firekeeper Launcher: Design Document
+
+Last updated: 2026-11-30
+
+> **This document is a living draft.** Nothing here is final. Every section is subject to change as the project is built. Changes are proposed and agreed with the maintainer, then recorded here and in the change log in `claudesteps.md`.
+
+## Overview
+
+Firekeeper Launcher is an open-source, self-hostable game launcher that gives any game Steam-style cloud saves on a server you own. It targets the games no store syncs for you: DRM-free and old PC copies, recompilations and source ports distributed through GitHub, and emulated games.
+
+Steam's main advantage over other launchers is that saves follow you between PCs without you thinking about it. Existing tools solve parts of this separately: launchers such as Quiver install GitHub-hosted ports but don't sync saves, and save tools such as Ludusavi, Hoard and BlockSlot sync saves but don't launch or install games. Firekeeper combines both in one app.
+
+**v1 goals**
+
+- Launch any game from one library: a local executable, an emulator plus a game, or an app installed from a GitHub or GitLab release.
+- Sync saves automatically: download before launch, upload after exit, with every upload kept as a version.
+- Find save locations automatically for known games, and let the user point at any folder for the rest.
+- Install and update games from subscribable catalogs or any repo URL.
+- Self-host the server as one Docker container, and pair each PC with a code.
+- Ship on Linux (including Steam Deck) and Windows.
+- Keep every part behind a module boundary so contributors can add storage backends, catalog sources and emulator profiles without touching the core.
+
+Name: Firekeeper Launcher, shortened to Firekeeper in the app and to `firekeeper` in the repo, crates and CLI.
+
+## Non-goals
+
+v1 stays a launcher with save sync and a catalog. These are out of scope, and some are on the roadmap:
+
+- **No game distribution.** Firekeeper never hosts, mirrors or links copyrighted game files or ROMs. Catalogs point to upstream releases, and users supply their own game assets.
+- **No store integration.** Steam, GOG and Epic games are not imported in v1. Games with working store cloud saves are skipped by default.
+- **No full-PC backup.** Firekeeper syncs saves and, later, installs. It does not back up settings, mods folders or whole drives.
+- **No hosted service.** There is no official cloud. Every user runs their own server or chooses a storage backend.
+- **No macOS or Android in v1.** The code avoids platform lock-in, but these are not built or tested.
+- **Not in v1:** PC-to-PC transfer, server-side downloads, multi-user servers, runtime plugins and a controller (TV) mode. See Roadmap.
+
+## Architecture
+
+Firekeeper is one Cargo workspace: a Tauri desktop app and an axum server built from the same crates, all depending on a shared `core`.
+
+```mermaid
+flowchart TB
+    app["app: Tauri desktop client<br/>Web UI + Rust module registry and event bus"]
+    server["server: axum in Docker<br/>Device pairing, versions, blob store"]
+    app <-->|"HTTPS /api/v1"| server
+
+    subgraph features["Feature crates: one trait each, registered at startup"]
+        saves["saves<br/>detect, watch, diff"]
+        emulators["emulators<br/>per-game profiles"]
+        catalog["catalog<br/>lists, repo URLs"]
+        launcher["launcher<br/>install, run, update"]
+        slocal["storage-local<br/>local folder"]
+        sserver["storage-server<br/>Firekeeper server API"]
+        s3["storage-s3 (later)"]
+        transfer["transfer (later)<br/>PC to PC, server pulls"]
+    end
+
+    app -->|calls traits| features
+    server -->|reuses core and storage| features
+    features -->|everything builds on core| core["core<br/>shared types, traits, event bus, test fakes"]
+    plugin["plugin-api (later)<br/>WASM host for the same traits"] --> core
+```
+
+The app never calls a crate directly, only the traits in `core`, so a new storage backend or catalog source is a new crate plus one registry line.
+
+```
+firekeeper-launcher/
+  app/                 # Tauri: src-tauri (Rust) + ui (SvelteKit)
+  server/              # axum binary, Dockerfile, docker-compose.yml
+  crates/
+    core/              # types, traits, event bus, test fakes
+    saves/  emulators/  catalog/  launcher/
+    storage-local/     # local-folder backend for development and testing
+    storage-server/    # client for the Firekeeper server API
+  cli/                 # the firekeeper command-line tool
+  profiles/            # emulator profiles (TOML, no code)
+  schemas/             # catalog.schema.json, OpenAPI spec
+  docs/                # this design doc, user and contributor guides
+  .github/workflows/   # CI: fmt, clippy, tests, release builds
+```
+
+CI runs `cargo fmt`, `clippy` and every crate's tests on Linux and Windows for each pull request. Tagged releases build the AppImage, Flatpak and Windows installer, and push the server image to GHCR.
+
+## Core data model
+
+Six types in the `core` crate carry everything. Every other crate depends on `core`, and nothing in `core` depends on another crate. IDs are UUIDv7, so they sort by creation time. Every type derives `serde` so the app, server and future plugins share one wire format.
+
+```rust
+/// A game in the user's library, independent of where it is installed.
+pub struct Game {
+    pub id: GameId,
+    pub title: String,
+    pub kind: GameKind,             // Native | Emulated { emulator, game_key } | CatalogApp { entry }
+    pub save_spec: Option<SaveSpec>,
+    pub cover: Option<ArtworkRef>,
+    pub created_at: Timestamp,
+}
+
+/// One copy of a game on one device.
+pub struct Install {
+    pub game: GameId,
+    pub device: DeviceId,
+    pub root: PathBuf,              // install directory on this device
+    pub launch: LaunchSpec,         // executable, args, env, working dir, runner (native / Proton / Wine)
+    pub rom: Option<PathBuf>,       // game file for emulated games; per device, like root
+    pub version: Option<String>,    // release tag for catalog apps
+}
+
+/// Where a game's saves live, written portably.
+pub struct SaveSpec {
+    pub source: SaveSource,         // Manifest { name } | Manual | EmulatorProfile { profile, game_key }
+    pub paths: Vec<PathTemplate>,   // e.g. "<winDocuments>/EA Games/The Sims 2"
+    pub include: Vec<Glob>,
+    pub exclude: Vec<Glob>,
+    pub registry: Vec<RegistryKey>, // Windows / Wine registry saves, optional
+}
+
+/// One uploaded snapshot of a game's saves.
+pub struct SaveVersion {
+    pub id: VersionId,
+    pub game: GameId,
+    pub device: DeviceId,           // where it was made
+    pub parent: Option<VersionId>,  // version it was based on; used to detect conflicts
+    pub manifest: Vec<FileEntry>,   // root template, relative path, size, BLAKE3 hash, mtime
+    pub size: u64,
+    pub created_at: Timestamp,
+    pub pinned: bool,               // excluded from retention cleanup
+}
+
+pub struct Device { pub id: DeviceId, pub name: String, pub os: Os, pub paired_at: Timestamp }
+
+pub struct CatalogEntry { pub id: String, pub title: String, pub repo: RepoRef, pub assets: AssetRules, /* see Catalog */ }
+```
+
+Key decisions:
+
+- `Game` and `Install` are separate, so one game can be installed on several PCs at different paths while sharing one save history.
+- An emulated game's ROM location lives on `Install`, because it differs per device. `Game` keeps only the emulator ID and the game key the profile uses to find its saves.
+- Paths are stored as templates (`<home>`, `<winDocuments>`, `<xdgData>`, `<root>` for the install folder) and resolved per device. This is what lets a save made on Windows restore on Linux under Proton.
+- `SaveVersion.parent` forms a history chain per game. A new upload whose parent is not the current head is a conflict.
+- File contents are hashed with BLAKE3, so unchanged files are never re-uploaded and the server stores each blob once.
+- Each `FileEntry` records which `SaveSpec` path it was found under (`root`) and a `RelPath` relative to it. `RelPath` always uses `/` and is validated so it can never escape its root (no `..`, no absolute paths, no drive letters, no backslashes).
+- Timestamps are a `Timestamp` newtype stored in UTC and serialized as RFC 3339. The date library behind it is not part of the public API.
+
+## Module interfaces
+
+Each extension point is a trait in `core`. A module is a crate that implements one trait and registers itself in a `Registry` at startup. The app only ever calls traits, so adding a backend or a catalog source means adding a crate, with no change to existing code.
+
+```rust
+/// Where save blobs and version metadata are stored.
+#[async_trait]
+pub trait StorageBackend: Send + Sync {
+    fn id(&self) -> &'static str;                       // "local", "firekeeper-server", "s3", "webdav"
+    async fn head(&self, game: GameId) -> Result<Option<SaveVersion>>;
+    async fn list_versions(&self, game: GameId) -> Result<Vec<SaveVersion>>;
+    async fn missing_blobs(&self, hashes: &[Hash]) -> Result<Vec<Hash>>;
+    async fn put_blob(&self, hash: Hash, data: BlobStream) -> Result<()>;
+    async fn get_blob(&self, hash: Hash) -> Result<BlobStream>;
+    async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome>; // Ok | Conflict { head }
+    async fn set_pinned(&self, game: GameId, version: VersionId, pinned: bool) -> Result<()>;
+    async fn delete_version(&self, game: GameId, version: VersionId) -> Result<()>; // never pinned, never the head
+    async fn remove_unreferenced_blobs(&self) -> Result<u64>;
+}
+
+/// Turns a game into concrete save paths on this device.
+pub trait SaveLocator: Send + Sync {
+    fn id(&self) -> &'static str;                       // "manifest", "manual", "retroarch", "dolphin"
+    fn detect(&self, game: &Game, install: &Install) -> Option<SaveSpec>;
+    fn resolve(&self, spec: &SaveSpec, ctx: &PathContext) -> Result<Vec<PathBuf>>;
+}
+
+/// Supplies installable entries (catalog JSON, a single repo URL, later itch.io).
+#[async_trait]
+pub trait CatalogSource: Send + Sync {
+    fn id(&self) -> &'static str;
+    async fn entries(&self) -> Result<Vec<CatalogEntry>>;
+    async fn latest_release(&self, entry: &CatalogEntry) -> Result<Release>;
+}
+
+/// Starts a game and reports when it has really exited.
+pub trait Runner: Send + Sync {
+    fn id(&self) -> &'static str;                       // "native", "proton", "wine", "emulator"
+    fn launch(&self, spec: &LaunchSpec) -> Result<RunningGame>;
+}
+```
+
+Rules that keep modules independent:
+
+- Modules never call each other directly. The app calls them through their traits in `core`; events (`GameStarted`, `GameExited`, `SaveChanged`, `SyncFinished`, ...) tell other modules and the UI what happened.
+- Events are notifications only. Saving, uploading and restoring never depend on an event being received: the code that changes data does the work directly, then publishes an event. `Event` is `#[non_exhaustive]`, so new events can be added later.
+- No module reads another module's config. Each one gets its own config section, validated with a schema it publishes.
+- Every trait has a fake implementation in `core::testing`, so each crate's tests run without a network, a server or real games.
+- Fakes are behind the `testing` feature of `firekeeper-core`; crates enable it in their `[dev-dependencies]`.
+- Storage backends never trust a client's hash: `put_blob` re-hashes the bytes and rejects a mismatch. `delete_version` refuses pinned versions and the current head, and leaves blobs to `remove_unreferenced_blobs`, which keeps recently uploaded blobs for a grace period. The fake storage follows the same rules, using BLAKE3 only when the `testing` feature is on.
+- All traits share one `core::Error` type. `BlobStream` is a boxed `tokio::io::AsyncRead`, so blobs never have to fit in memory. Async traits use `async-trait` so they can be stored as `Arc<dyn Trait>` in the `Registry`.
+- The `Registry` keeps modules in registration order and rejects duplicate IDs. Save detection asks locators in that order.
+- Trait changes follow semver for the `core` crate. Breaking changes bump the major version and are listed in `CHANGELOG.md`.
+
+**Runtime plugins (later).** The same traits are later exposed through a WASM plugin host (Extism or wasmtime with the component model), so third parties can ship a catalog source or emulator profile without rebuilding Firekeeper. Designing the traits around `core` types now is what makes that a wrapper instead of a rewrite.
+
+## Save detection
+
+When a game is added, Firekeeper asks each `SaveLocator` in order and takes the first answer. The user can always override the result, and the chosen spec is stored on the game so every device uses the same one.
+
+1. **Emulator profile.** If the game is emulated, the emulator's profile maps that game to its own save files.
+2. **Catalog hint.** Catalog entries can declare save paths, which matters most for recomps and ports the manifest doesn't know.
+3. **Manifest.** Match the title against the Ludusavi manifest. It is downloaded at runtime from its upstream URL, never committed to the repo, refreshed weekly and cached offline. Fuzzy matches are shown for confirmation, never applied silently.
+4. **Manual.** The user picks one or more folders or files, with optional include and exclude globs.
+
+Before the first sync, Firekeeper shows a preview of the files it found and their total size. If a spec matches more than 500 MB, it warns, because that usually means it caught game data instead of saves.
+
+**Path templates.** Specs use placeholders resolved per device, so one spec works everywhere:
+
+| Placeholder | Windows | Linux native | Linux via Proton/Wine |
+| --- | --- | --- | --- |
+| `<home>` | `%USERPROFILE%` | `$HOME` | prefix `drive_c/users/steamuser` |
+| `<winDocuments>` | `%USERPROFILE%\Documents` | not used | prefix `.../Documents` |
+| `<winAppData>` | `%APPDATA%` | not used | prefix `.../AppData/Roaming` |
+| `<xdgData>` | not used | `$XDG_DATA_HOME` | not used |
+| `<root>` | install folder | install folder | install folder |
+
+The Proton and Wine prefix comes from the game's `LaunchSpec`, so a Windows save restores into the right prefix on a Steam Deck.
+
+**Emulator profiles.** v1 ships profiles for RetroArch, Dolphin, PCSX2, PPSSPP, DuckStation and Ryujinx-family Switch emulators. Each profile knows where that emulator keeps saves and how to split them per game (by ROM filename, game ID or title ID). Save states are opt-in, because they are large and often tied to an emulator version. Any emulator without a profile falls back to syncing its whole save folder as one entry. Profiles are data files (TOML) in `profiles/`, so adding one is a pull request with no Rust code.
+
+## Sync flow
+
+Firekeeper wraps every launch: it pulls the latest save before the game starts and pushes a new version after it exits. It never overwrites anything silently.
+
+```mermaid
+flowchart TB
+    play([Press Play]) --> fetch[Fetch save head from server]
+    fetch --> local{Unsynced local changes?}
+    local -->|"yes, and server is newer"| conflict[["Conflict: keep both<br/>show dates and devices, user picks"]]
+    local -->|no| restore["Restore head if newer<br/>(local copy snapshotted first)"]
+    restore --> launch[Launch and wait for exit]
+    launch --> upload[Hash files, upload new blobs]
+    watcher["Background watcher<br/>game started elsewhere:<br/>flags a pending save"] -.-> upload
+    upload --> moved{Server head moved?}
+    moved -->|yes| conflict
+    moved -->|no| commit(["Commit new version<br/>parent = last synced head"])
+```
+
+- **Before launch.** "Unsynced local changes" means the local files' hashes differ from the version this device last synced. If so and the server also has a newer head, both sides changed, which is a conflict. If the server isn't reachable, the game still launches, Firekeeper shows that it is playing offline, and the upload waits for the connection.
+- **After exit.** Firekeeper waits for the game's whole process tree to exit (launchers often spawn a child and quit). It then hashes the save files, asks the server which blobs it is missing, uploads only those, and commits a version whose parent is the head it started from.
+- **Watcher.** For games started outside Firekeeper, a filesystem watcher (the `notify` crate) notices changes after 30 seconds without further writes. Its result becomes a pending save (below) instead of an automatic upload.
+- **Conflicts.** Nothing is deleted. Both versions are kept and the user sees each one's device, time and changed files, then picks which becomes the head. The other stays in history and can be restored or pinned.
+- **Locks.** While a game is running on one device, that device holds a soft lock on the server. Another device trying to launch it gets a warning rather than a block, because the first device may have crashed.
+
+**Pending saves.** When a game started outside Firekeeper has new save data, its game page shows a small pending-save box next to Play with three actions: overwrite cloud, overwrite local, or keep both. Cancel leaves it pending for later. If it is still pending when the user presses Play in Firekeeper, the same prompt opens first. Choosing to play anyway applies keep both, so nothing is lost, and the box stays until the user decides. If the game is still running in the background, the box waits until it exits.
+
+## Catalog
+
+A catalog is one JSON file at a stable URL, usually in a git repo, so anyone can publish one and changes are reviewed as pull requests. Users get entries three ways:
+
+- **Subscriptions.** Add a catalog by URL. Firekeeper refreshes it on launch and every 24 hours, using ETags so an unchanged file costs one small request.
+- **Add by URL.** Paste any GitHub or GitLab repo URL. Firekeeper creates a local one-entry catalog and guesses the asset rules, which the user confirms.
+- **Default catalog.** On first start, Firekeeper offers the project's maintained catalog with a short description. Nothing is subscribed until the user accepts, and it can be removed like any other subscription.
+
+**Format** (`schema_version` 1, validated against `schemas/catalog.schema.json`). The entry below is an illustration of the shape, not a verified asset layout:
+
+```json
+{
+  "schema_version": 1,
+  "name": "Example catalog",
+  "maintainer": "https://github.com/example",
+  "entries": [
+    {
+      "id": "zelda64recomp",
+      "title": "Zelda 64: Recompiled",
+      "type": "recomp",
+      "repo": { "host": "github", "owner": "Zelda64Recomp", "name": "Zelda64Recomp" },
+      "assets": {
+        "linux-x86_64": { "match": "*Linux*.zip", "exec": "Zelda64Recompiled" },
+        "windows-x86_64": { "match": "*Windows*.zip", "exec": "Zelda64Recompiled.exe" }
+      },
+      "requires_user_files": ["Original game ROM, supplied by the user"],
+      "saves": ["<root>/saves"],
+      "tags": ["n64", "zelda"],
+      "homepage": "https://github.com/Zelda64Recomp/Zelda64Recomp"
+    }
+  ]
+}
+```
+
+**Release resolution.** Firekeeper asks the host's releases API for the newest non-prerelease, picks the asset whose name matches the current platform's glob, downloads it to a staging folder, checks its size and any published checksum, then unpacks it into a versioned folder (`<library>/<id>/<tag>/`). The previous version is kept until the new one has launched once, so a bad update can be rolled back in one click.
+
+**Merging.** When two subscribed catalogs share an entry `id`, the one higher in the user's subscription order wins. Entries never execute code from a catalog: an entry can only name an asset pattern, an executable inside it, and paths. The executable is a validated relative path, so it can never point outside the install folder.
+
+**Trust.** The default catalog is always signed with minisign, and community catalogs can be. When a subscribed catalog changes an entry's repo or asset pattern, Firekeeper shows the change and waits for the user to accept it.
+
+## Library and artwork
+
+The library is a cover-art grid like Steam's, with fewer layers. One click opens a game page that holds Play, sync status, the pending-save box and settings together, with no separate properties dialog.
+
+- **Artwork.** Each game has four slots matching Steam's: cover (600×900), hero banner, logo and icon. Users upload their own images, and Firekeeper ships no artwork. If the user adds their own SteamGridDB API key in settings, Firekeeper suggests images for empty slots. Without a key, nothing is fetched.
+- **Add to Steam.** A button on the game page writes a non-Steam shortcut into Steam's `shortcuts.vdf`. The shortcut points at `firekeeper launch <game-id>`, so save sync still wraps every launch from Steam, including Steam Deck Game Mode. Firekeeper also copies the game's artwork into Steam's grid folder. Steam must be closed while the file is written, so Firekeeper asks the user to close it first.
+- **Frontend.** SvelteKit inside Tauri, for small bundles and fast startup.
+
+## Server
+
+The server is one Rust binary (axum, SQLite via sqlx) shipped as a Docker image and a static binary. It stores save versions and blobs, and is used through the `firekeeper-server` storage backend. Everything is under `/api/v1`, with an OpenAPI spec generated from the code so third-party clients are possible.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /api/v1/pair/start` | Owner starts pairing, gets a 6-digit code valid for 10 minutes |
+| `POST /api/v1/pair/complete` | New device sends code and name, gets a device token |
+| `GET /api/v1/devices` · `DELETE /api/v1/devices/{id}` | List and revoke devices |
+| `GET /api/v1/games/{id}/head` | Current save version for a game |
+| `GET /api/v1/games/{id}/versions` | Version history |
+| `POST /api/v1/blobs/missing` | Which of these hashes the server lacks |
+| `PUT /api/v1/blobs/{hash}` · `GET /api/v1/blobs/{hash}` | Upload or download one blob |
+| `POST /api/v1/games/{id}/commit` | Commit a version; `409` with the current head on conflict |
+| `POST /api/v1/games/{id}/versions/{v}/pin` | Pin or unpin a version |
+| `GET /api/v1/health` | Liveness and version |
+
+**Auth.** On first run the server prints a one-time setup URL to its log. The owner opens it, sets a password, and from then on pairs devices from the web page. Each device gets its own random token, stored hashed (Argon2id) on the server and in the OS keychain on the device. Revoking a device invalidates only its token. Tables already carry a `user_id` column set to the single owner, so multi-user support later is a migration, not a redesign.
+
+**Storage layout.**
+
+```
+/data
+  firekeeper.db         # SQLite: devices, games, versions, file manifests
+  blobs/ab/cd/abcd...   # content-addressed by BLAKE3 hash, zstd-compressed
+```
+
+Retention keeps the last 20 versions per game plus one per day for 30 days, and never deletes pinned versions. The limits are configurable. A nightly job removes blobs no version refers to.
+
+**Deployment.** `docker run -v firekeeper-data:/data -p 8710:8710 ghcr.io/<owner>/firekeeper-server`, plus a `docker-compose.yml` in the repo. The server speaks plain HTTP and expects TLS from a reverse proxy or tunnel. The docs include Caddy, Tailscale and Cloudflare Tunnel examples. Back up `/data` and you have every save.
+
+## Security, privacy and legal
+
+**Security**
+
+- Downloads come only from the host named in a catalog entry over HTTPS. Archives are unpacked with path-traversal checks, and nothing runs until the user presses Play.
+- A save restore never writes outside the resolved save paths. Before overwriting local files, Firekeeper snapshots them into a local recovery folder, so a bad restore can always be undone offline.
+- Device tokens live in the OS keychain (Secret Service on Linux, Credential Manager on Windows), never in plain config files.
+- The server refuses non-HTTPS origins for pairing unless started with `--insecure-local`, which is meant for LAN testing.
+- Optional end-to-end encryption (post-v1): blobs encrypted on the device with a key derived from a passphrase, so the server only stores ciphertext.
+
+**Privacy.** No telemetry, no accounts with the project, and no network calls except to the user's own server, subscribed catalogs, release hosts and the manifest URL. Each of these is listed in the settings.
+
+**Legal**
+
+- Firekeeper ships no game code, ROMs, BIOS files or assets, and catalogs must not link to them. The catalog schema has a `requires_user_files` field so entries can say what the user must provide.
+- Catalog guidelines in the repo forbid entries for projects that distribute copyrighted game data. Pull requests adding such entries are closed.
+- Firekeeper code is MIT. Third-party data keeps its own licence. The Ludusavi manifest repo is MIT, but its data comes from PCGamingWiki, whose content is CC BY-NC-SA 3.0. Firekeeper therefore downloads the manifest at runtime instead of shipping it, and credits the Ludusavi manifest and PCGamingWiki in the app and README.
+
+## Roadmap
+
+v1 ships in five milestones. Each one ends at a gate that must pass before the next starts, and the order means saves work end to end before any UI polish. The detailed steps live in `claudesteps.md`.
+
+```mermaid
+flowchart TB
+    m0["M0 Foundations<br/>Monorepo, core types and traits, event bus, test fakes, CI"]
+    m1["M1 Local saves<br/>Manifest and manual locators, versioning, local-folder backend, CLI"]
+    m2["M2 Server<br/>axum server, device pairing, blob store, storage-server backend, Docker image"]
+    m3["M3 Launcher and app<br/>Tauri library grid, runners, launch wrap, watcher, conflict screen"]
+    m4["M4 Catalog and emulators<br/>Subscriptions, add by URL, default catalog, emulator profiles, app updates"]
+    v1(["v1.0 public release"])
+    m0 -->|"Gate: CI green on both platforms"| m1
+    m1 -->|"Gate: real games back up and restore byte for byte"| m2
+    m2 -->|"Gate: two PCs sync one game through the server"| m3
+    m3 -->|"Gate: play, exit and resume on a second PC, no manual steps"| m4
+    m4 --> v1
+```
+
+**After v1:** PC-to-PC transfer, server-side downloads, S3 and WebDAV backends, multi-user servers, WASM plugin API, controller (TV) mode, end-to-end encryption, macOS and Android clients, store imports (Steam, GOG, Heroic).
+
+Milestones carry no dates. Each becomes a GitHub milestone with its issues, so progress is visible to contributors.
+
+## Decisions
+
+Decided on 2026-11-30, all open to revision:
+
+- **Name.** Firekeeper Launcher. Hearth and Ember were already used by save-sync projects. Before v1.0, confirm the crates.io name and Flathub ID are free.
+- **Manifest data.** Downloaded at runtime and credited, never committed. See Legal.
+- **Ludusavi.** Reference only. Firekeeper has its own save engine that reads the manifest format. Ludusavi and Spool are studied, not depended on.
+- **Frontend.** SvelteKit in Tauri.
+- **Artwork.** User uploads first; SteamGridDB only with the user's own key.
+- **Games launched outside Firekeeper.** Pending-save box with overwrite cloud, overwrite local or keep both. See Sync flow.
+- **Catalog trust.** minisign signatures and a review step for changed download sources. See Catalog.
+- **Development order.** Core first, then the local save engine with a CLI, then the server, then the desktop app. See Roadmap.
