@@ -214,6 +214,8 @@ When a game is added, Firekeeper asks each `SaveLocator` in order and takes the 
 
 Before the first sync, Firekeeper shows a preview of the files it found and their total size. If a spec matches more than 500 MB, it warns, because that usually means it caught game data instead of saves.
 
+**Snapshots.** Scanning a spec splits each path template into a glob-free base and an optional pattern. A folder brings every file under it; a single file is stored under its parent folder; a pattern is matched one segment per folder level (`**` searches every level), and a matching folder brings its whole subtree. Every `FileEntry.root` is therefore a folder template, and restore writes to `resolve(root)/path`. Files are hashed with BLAKE3; two snapshots are diffed by `(root, path)` and hash, so a new mtime alone is not a change. Symlinks inside save folders are skipped and reported, never followed. A file that cannot be read, or whose name cannot be stored safely (not UTF-8, or containing a backslash), stops the scan with an error naming it, so a snapshot never silently lacks a file. Specs over 500 MiB are flagged.
+
 **Path templates.** Specs use placeholders resolved per device, so one spec works everywhere:
 
 | Placeholder | Windows | Linux native | Linux via Proton/Wine (`drive_c` of the prefix) |
