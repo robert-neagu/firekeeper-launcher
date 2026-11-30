@@ -320,6 +320,14 @@ The library is a cover-art grid like Steam's, with fewer layers. One click opens
 - **Add to Steam.** A button on the game page writes a non-Steam shortcut into Steam's `shortcuts.vdf`. The shortcut points at `firekeeper launch <game-id>`, so save sync still wraps every launch from Steam, including Steam Deck Game Mode. Firekeeper also copies the game's artwork into Steam's grid folder. Steam must be closed while the file is written, so Firekeeper asks the user to close it first.
 - **Frontend.** SvelteKit inside Tauri, for small bundles and fast startup.
 
+## Command-line tool
+
+`firekeeper` (crate `firekeeper-cli`) drives the same crates from a terminal. It keeps `config.toml` in the config folder and `library.json` (this device's ID, its games, each game's install folder, runner and the version it last synced) in the data folder; `--home`/`FIREKEEPER_HOME` puts everything in one folder. Only `cli/src/library.rs` reads or writes `library.json`, so moving to SQLite is a contained change.
+
+Commands: `game add|list|remove`, `saves detect|set|preview`, `backup`, `restore [version]` (latest by default), `undo <recovery>`, `history`, `pin`, `unpin`. Everything that changes files has `--dry-run`. Games and versions are named by title or by short ID (the last 8 characters, since UUIDv7 IDs share their first characters).
+
+Sync rules in the CLI: a backup's parent is the version this device last synced; if the latest backup is newer than that, the backup is refused and the user is told to restore first (the restore copies their files to recovery). Restoring the latest version marks the device as synced with it; restoring an older one marks it as synced with the latest, so the next backup makes the restored content the new latest version.
+
 ## Server
 
 The server is one Rust binary (axum, SQLite via sqlx) shipped as a Docker image and a static binary. It stores save versions and blobs, and is used through the `firekeeper-server` storage backend. Everything is under `/api/v1`, with an OpenAPI spec generated from the code so third-party clients are possible.

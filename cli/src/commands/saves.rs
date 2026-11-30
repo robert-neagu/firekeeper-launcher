@@ -1,0 +1,188 @@
+//! `firekeeper saves …`
+
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use firekeeper_core::{Glob, SaveSpec, Timestamp};
+use firekeeper_saves::manifest::cache::{MANIFEST_URL, ManifestCache, RefreshOutcome};
+use firekeeper_saves::manifest::{Manifest, ManifestMatch};
+use firekeeper_saves::manual::spec_from_selection;
+use firekeeper_saves::snapshot::{ScanOptions, SkipReason, scan};
+
+use crate::app::{App, absolute, human_size, path_context};
+
+/// `saves detect`.
+pub async fn detect(
+    app: &mut App,
+    query: &str,
+    pick: Option<usize>,
+    replace: bool,
+    offline: bool,
+) -> Result<()> {
+    let game = app.library.find(query)?;
+    if game.game.save_spec.is_some() && !replace {
+        bail!(
+            "{:?} already has save locations; add --replace to replace them",
+            game.game.title
+        );
+    }
+    let title = game.game.title.clone();
+    let manifest = load_manifest(app, offline).await?;
+
+    let name = match manifest.lookup(&title) {
+        ManifestMatch::Exact { name } => name,
+        ManifestMatch::NoMatch => {
+            bail!("{title:?} is not in the manifest; choose folders with `firekeeper saves set`")
+        }
+        ManifestMatch::Fuzzy { candidates } => {
+            println!("No exact match for {title:?}. Similar games:");
+            for (i, c) in candidates.iter().enumerate() {
+                println!("  {}. {} ({:.0}% similar)", i + 1, c.name, c.score * 100.0);
+            }
+            let choice = match pick {
+                Some(n) => n,
+                None if std::io::stdin().is_terminal() => ask_number(candidates.len())?,
+                None => bail!("choose one with --pick N"),
+            };
+            match candidates.get(choice.wrapping_sub(1)) {
+                Some(c) => c.name.clone(),
+                None => bail!("--pick must be between 1 and {}", candidates.len()),
+            }
+        }
+    };
+    let Some(spec) = manifest.save_spec(&name) else {
+        bail!("the manifest knows {name:?} but lists no save locations Firekeeper can use");
+    };
+    println!("Using the manifest entry {name:?}.");
+    store_spec(app, query, spec)
+}
+
+/// Asks for a number from 1 to `max`; 0 or an empty line cancels.
+fn ask_number(max: usize) -> Result<usize> {
+    print!("Pick 1-{max} (Enter to cancel): ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    match line.trim().parse::<usize>() {
+        Ok(n) if (1..=max).contains(&n) => Ok(n),
+        _ => bail!("cancelled; nothing was changed"),
+    }
+}
+
+/// Loads the manifest, downloading it first if the cache is missing or a
+/// week old (unless `offline`).
+async fn load_manifest(app: &App, offline: bool) -> Result<Manifest> {
+    let cache = ManifestCache::new(app.locations.cache_dir.join("manifest"));
+    if !offline && cache.is_stale(Timestamp::now())? {
+        println!("Downloading the Ludusavi manifest…");
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("firekeeper/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        match cache.refresh(&client, MANIFEST_URL).await {
+            Ok(RefreshOutcome::Updated(manifest)) => return Ok(manifest),
+            Ok(RefreshOutcome::NotModified) => {}
+            Err(err) => eprintln!("warning: {err}; using the cached copy if there is one"),
+        }
+    }
+    cache.load()?.context(if offline {
+        "no cached manifest; run without --offline once"
+    } else {
+        "the manifest could not be downloaded and there is no cached copy"
+    })
+}
+
+/// `saves set`.
+pub fn set(
+    app: &mut App,
+    query: &str,
+    paths: &[PathBuf],
+    include: Vec<String>,
+    exclude: Vec<String>,
+    replace: bool,
+) -> Result<()> {
+    let game = app.library.find(query)?;
+    if game.game.save_spec.is_some() && !replace {
+        bail!(
+            "{:?} already has save locations; add --replace to replace them",
+            game.game.title
+        );
+    }
+    let ctx = path_context(game)?;
+    let paths = paths
+        .iter()
+        .map(|p| absolute(p))
+        .collect::<Result<Vec<_>>>()?;
+    let include: Vec<Glob> = include.into_iter().map(Glob::new).collect();
+    let exclude: Vec<Glob> = exclude.into_iter().map(Glob::new).collect();
+    let spec = spec_from_selection(&paths, &include, &exclude, &ctx)?;
+    store_spec(app, query, spec)
+}
+
+fn store_spec(app: &mut App, query: &str, spec: SaveSpec) -> Result<()> {
+    let game = app.library.find_mut(query)?;
+    let ctx = path_context(game)?;
+    let resolved = spec.resolve_paths(&ctx);
+    println!("Save locations for {:?}:", game.game.title);
+    for template in &spec.paths {
+        println!("  {template}");
+    }
+    for glob in &spec.include {
+        println!("  include {}", glob.as_str());
+    }
+    for glob in &spec.exclude {
+        println!("  exclude {}", glob.as_str());
+    }
+    if !resolved.not_applicable.is_empty() {
+        println!(
+            "{} of them do not apply on this device (another OS or no install folder).",
+            resolved.not_applicable.len()
+        );
+    }
+    game.game.save_spec = Some(spec);
+    app.library.save()?;
+    println!("Saved. Check the files with `firekeeper saves preview`.");
+    Ok(())
+}
+
+/// `saves preview`.
+pub fn preview(app: &App, query: &str) -> Result<()> {
+    let game = app.library.find(query)?;
+    let Some(spec) = &game.game.save_spec else {
+        bail!("{:?} has no save locations yet", game.game.title);
+    };
+    let ctx = path_context(game)?;
+    let report = scan(spec, &ctx, &ScanOptions::default())?;
+    if report.snapshot.files.is_empty() {
+        println!("No save files found.");
+    }
+    for (file, disk) in report.snapshot.files.iter().zip(&report.disk_paths) {
+        println!("  {:>10}  {}", human_size(file.size), disk.display());
+    }
+    println!(
+        "{} file(s), {} in total.",
+        report.snapshot.files.len(),
+        human_size(report.snapshot.total_size)
+    );
+    for skipped in &report.skipped {
+        let why = match &skipped.reason {
+            SkipReason::NotApplicable => "does not apply on this device".to_owned(),
+            SkipReason::Missing => "not found".to_owned(),
+            SkipReason::Symlink => "symlink, not followed".to_owned(),
+            SkipReason::InvalidTemplate(err) => format!("invalid: {err}"),
+            SkipReason::InvalidGlob(err) => format!("invalid pattern: {err}"),
+        };
+        let place = skipped
+            .path
+            .as_ref()
+            .map_or_else(|| skipped.template.to_string(), |p| p.display().to_string());
+        println!("  skipped {place}: {why}");
+    }
+    if report.too_large {
+        println!(
+            "warning: this is more than {}; the save locations may include game data",
+            human_size(firekeeper_saves::snapshot::LARGE_SPEC_BYTES)
+        );
+    }
+    Ok(())
+}
