@@ -304,9 +304,11 @@ async fn catalog_fake_returns_configured_release() {
     assert_eq!(catalog.latest_release(&entry).await.unwrap(), release);
 }
 
-/// A play session: the runner launches the game, a "sync module" hears that
-/// the game exited, uploads a save through the storage backend it finds in
-/// the registry, and announces the result on the bus.
+/// A play session. The launcher does the work directly (launch, wait,
+/// upload, commit) using modules it finds in the registry, and publishes an
+/// event after each step. A separate listener, standing in for the UI, sees
+/// every event in order. Nothing in the session depends on the listener:
+/// events are notifications only.
 #[tokio::test]
 async fn events_flow_between_modules() {
     let storage = Arc::new(FakeStorage::new());
@@ -314,36 +316,23 @@ async fn events_flow_between_modules() {
     let mut registry = Registry::new();
     registry.register_storage(storage.clone()).unwrap();
     registry.register_runner(runner.clone()).unwrap();
-    let registry = Arc::new(registry);
     let bus = EventBus::new();
 
-    // The sync module only knows the registry and the bus.
-    let mut sync_events = bus.subscribe();
-    let sync_bus = bus.clone();
-    let sync_registry = registry.clone();
-    let sync_module = tokio::spawn(async move {
+    // The UI listener collects events until the sync has finished.
+    let mut ui_events = bus.subscribe();
+    let ui = tokio::spawn(async move {
+        let mut seen = Vec::new();
         loop {
-            let event = sync_events.recv().await.unwrap();
-            if let Event::GameExited { game, .. } = event {
-                let storage = sync_registry.storage("fake").unwrap();
-                let hash = hash_of(b"progress");
-                storage
-                    .put_blob(hash, blob_from_bytes(*b"progress"))
-                    .await
-                    .unwrap();
-                let new = version(game, None, vec![file(hash, 8)]);
-                let result = match storage.commit(new.clone()).await.unwrap() {
-                    CommitOutcome::Committed => SyncResult::Uploaded { version: new.id },
-                    CommitOutcome::Conflict { head } => SyncResult::Conflict { head: head.id },
-                };
-                sync_bus.publish(Event::SyncFinished { game, result });
-                return;
+            let event = ui_events.recv().await.unwrap();
+            let done = matches!(event, Event::SyncFinished { .. });
+            seen.push(event);
+            if done {
+                return seen;
             }
         }
     });
 
     // The launcher side.
-    let mut ui_events = bus.subscribe();
     let game = game();
     let install = install(&game);
     let running = registry
@@ -362,13 +351,26 @@ async fn events_flow_between_modules() {
         exit,
     });
 
-    sync_module.await.unwrap();
+    // Upload and commit directly, then announce the result.
+    let backend = registry.storage("fake").unwrap();
+    let hash = hash_of(b"progress");
+    backend
+        .put_blob(hash, blob_from_bytes(*b"progress"))
+        .await
+        .unwrap();
+    let new = version(game.id, None, vec![file(hash, 8)]);
+    let result = match backend.commit(new.clone()).await.unwrap() {
+        CommitOutcome::Committed => SyncResult::Uploaded { version: new.id },
+        CommitOutcome::Conflict { head } => SyncResult::Conflict { head: head.id },
+    };
+    bus.publish(Event::SyncFinished {
+        game: game.id,
+        result,
+    });
 
     // The UI saw the whole session, in order.
-    let mut seen = Vec::new();
-    while let Ok(event) = ui_events.try_recv() {
-        seen.push(event);
-    }
+    let seen = ui.await.unwrap();
+    assert_eq!(seen.len(), 3);
     assert!(matches!(seen[0], Event::GameStarted { .. }));
     assert!(matches!(seen[1], Event::GameExited { .. }));
     let Event::SyncFinished {
@@ -379,7 +381,19 @@ async fn events_flow_between_modules() {
         panic!("expected SyncFinished(Uploaded), got {:?}", seen[2]);
     };
     assert_eq!(*synced, game.id);
-    assert_eq!(storage.head(game.id).await.unwrap().unwrap().id, *version);
-    assert_eq!(storage.blob_count(), 1);
+    assert_eq!(*version, new.id);
+    assert_eq!(storage.head(game.id).await.unwrap().unwrap().id, new.id);
     assert_eq!(runner.launches(), [install.launch]);
+}
+
+/// The launcher's work does not depend on anyone listening.
+#[tokio::test]
+async fn publishing_with_no_listeners_is_harmless() {
+    let bus = EventBus::new();
+    bus.publish(Event::SaveChanged {
+        game: GameId::generate(),
+    });
+    // A subscriber that joins later does not see earlier events.
+    let mut late = bus.subscribe();
+    assert!(late.try_recv().is_err());
 }

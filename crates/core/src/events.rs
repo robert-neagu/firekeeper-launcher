@@ -6,8 +6,12 @@ use tokio::sync::broadcast;
 use crate::{DeviceId, GameExit, GameId, VersionId};
 
 /// How a sync attempt ended.
+///
+/// New outcomes may be added without a breaking change, so code outside
+/// this crate must have a `_` arm when matching.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum SyncResult {
     /// Local saves already matched the head.
     UpToDate,
@@ -34,8 +38,17 @@ pub enum SyncResult {
 }
 
 /// Something that happened, broadcast to every subscriber.
+///
+/// Events are notifications only. Code that saves, uploads or restores does
+/// the work directly and then publishes an event; it never relies on another
+/// module receiving one.
+///
+/// New events (sync progress, pending saves, ...) may be added without a
+/// breaking change, so code outside this crate must have a `_` arm when
+/// matching.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Event {
     /// A game was started on a device.
     GameStarted {

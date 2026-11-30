@@ -186,6 +186,7 @@ pub trait Runner: Send + Sync {
 Rules that keep modules independent:
 
 - Modules talk to each other only through `core` types and an event bus (`GameStarted`, `GameExited`, `SaveChanged`, `SyncFinished`). The UI listens to the same events.
+- Events are notifications only. Saving, uploading and restoring never depend on an event being received: the code that changes data does the work directly, then publishes an event. `Event` is `#[non_exhaustive]`, so new events can be added later.
 - No module reads another module's config. Each one gets its own config section, validated with a schema it publishes.
 - Every trait has a fake implementation in `core::testing`, so each crate's tests run without a network, a server or real games.
 - Fakes are behind the `testing` feature of `firekeeper-core`; crates enable it in their `[dev-dependencies]`.
