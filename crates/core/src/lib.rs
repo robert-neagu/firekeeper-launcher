@@ -27,3 +27,22 @@ pub use save::{
     SaveVersion,
 };
 pub use timestamp::Timestamp;
+
+mod error;
+mod events;
+mod locator;
+mod registry;
+mod runner;
+mod source;
+mod storage;
+
+#[cfg(feature = "testing")]
+pub mod testing;
+
+pub use error::{Error, Result};
+pub use events::{Event, EventBus, EventReceiver, SyncResult};
+pub use locator::{PathContext, SaveLocator};
+pub use registry::Registry;
+pub use runner::{GameExit, Runner, RunningGame};
+pub use source::{CatalogSource, Release, ReleaseAsset};
+pub use storage::{BlobStream, CommitOutcome, StorageBackend};

@@ -183,6 +183,9 @@ Rules that keep modules independent:
 - Modules talk to each other only through `core` types and an event bus (`GameStarted`, `GameExited`, `SaveChanged`, `SyncFinished`). The UI listens to the same events.
 - No module reads another module's config. Each one gets its own config section, validated with a schema it publishes.
 - Every trait has a fake implementation in `core::testing`, so each crate's tests run without a network, a server or real games.
+- Fakes are behind the `testing` feature of `firekeeper-core`; crates enable it in their `[dev-dependencies]`.
+- All traits share one `core::Error` type. `BlobStream` is a boxed `tokio::io::AsyncRead`, so blobs never have to fit in memory. Async traits use `async-trait` so they can be stored as `Arc<dyn Trait>` in the `Registry`.
+- The `Registry` keeps modules in registration order and rejects duplicate IDs. Save detection asks locators in that order.
 - Trait changes follow semver for the `core` crate. Breaking changes bump the major version and are listed in `CHANGELOG.md`.
 
 **Runtime plugins (later).** The same traits are later exposed through a WASM plugin host (Extism or wasmtime with the component model), so third parties can ship a catalog source or emulator profile without rebuilding Firekeeper. Designing the traits around `core` types now is what makes that a wrapper instead of a rewrite.
