@@ -25,8 +25,8 @@ pub enum CommitOutcome {
 
 /// Where save blobs and version metadata are stored.
 ///
-/// Every backend must behave the same; the storage conformance suite
-/// (step 1.5) checks this.
+/// Every backend must behave the same; the storage conformance suite in
+/// `firekeeper_core::testing::conformance` checks this.
 #[async_trait]
 pub trait StorageBackend: Send + Sync {
     /// Stable ID, such as `local` or `firekeeper-server`.
@@ -47,15 +47,18 @@ pub trait StorageBackend: Send + Sync {
     /// blob with [`crate::Error::InvalidData`] if the result is not `hash`,
     /// storing nothing. A blob store that trusts the client's hash can be
     /// corrupted by one bad upload.
-    // TODO(step 1.5): add a conformance test that uploads mismatched bytes.
     async fn put_blob(&self, hash: Hash, data: BlobStream) -> Result<()>;
 
     /// Reads a blob. Returns [`crate::Error::NotFound`] if it does not exist.
     async fn get_blob(&self, hash: Hash) -> Result<BlobStream>;
 
-    /// Makes `version` the new head if its parent is the current head.
+    /// Makes `version` the new head if its parent is the current head
+    /// (`None` when the game has no versions yet).
     ///
-    /// Every blob in the version's manifest must already be stored.
+    /// Every blob in the version's manifest must already be stored; if any
+    /// is missing, returns [`crate::Error::MissingBlobs`] listing them and
+    /// commits nothing. A parent that is not the head is a conflict; a parent
+    /// when the game has no versions is [`crate::Error::InvalidData`].
     async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome>;
 
     /// Pins or unpins a version. Pinned versions are never deleted.

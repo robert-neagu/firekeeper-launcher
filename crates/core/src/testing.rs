@@ -3,6 +3,8 @@
 //! Enabled by the `testing` feature. Other crates add `firekeeper-core` with
 //! `features = ["testing"]` to their `[dev-dependencies]`.
 
+pub mod conformance;
+
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -120,15 +122,16 @@ impl StorageBackend for FakeStorage {
 
     async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome> {
         let mut state = lock(&self.state);
-        if let Some(file) = version
+        let mut missing: Vec<Hash> = version
             .manifest
             .iter()
-            .find(|f| !state.blobs.contains_key(&f.hash))
-        {
-            return Err(Error::InvalidData(format!(
-                "blob {} for {} was not uploaded",
-                file.hash, file.path
-            )));
+            .map(|f| f.hash)
+            .filter(|h| !state.blobs.contains_key(h))
+            .collect();
+        missing.sort();
+        missing.dedup();
+        if !missing.is_empty() {
+            return Err(Error::MissingBlobs(missing));
         }
         let history = state.versions.entry(version.game).or_default();
         match (history.last(), version.parent) {
