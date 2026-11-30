@@ -210,15 +210,29 @@ Before the first sync, Firekeeper shows a preview of the files it found and thei
 
 **Path templates.** Specs use placeholders resolved per device, so one spec works everywhere:
 
-| Placeholder | Windows | Linux native | Linux via Proton/Wine |
+| Placeholder | Windows | Linux native | Linux via Proton/Wine (`drive_c` of the prefix) |
 | --- | --- | --- | --- |
-| `<home>` | `%USERPROFILE%` | `$HOME` | prefix `drive_c/users/steamuser` |
-| `<winDocuments>` | `%USERPROFILE%\Documents` | not used | prefix `.../Documents` |
-| `<winAppData>` | `%APPDATA%` | not used | prefix `.../AppData/Roaming` |
-| `<xdgData>` | not used | `$XDG_DATA_HOME` | not used |
 | `<root>` | install folder | install folder | install folder |
+| `<home>` | user profile | `$HOME` | `users/<user>` |
+| `<winDocuments>` | Documents known folder (follows OneDrive or moved folders) | not used | `users/<user>/Documents` |
+| `<winAppData>` | `AppData\Roaming` | not used | `users/<user>/AppData/Roaming` |
+| `<winLocalAppData>` | `AppData\Local` | not used | `users/<user>/AppData/Local` |
+| `<winLocalAppDataLow>` | `AppData\LocalLow` | not used | `users/<user>/AppData/LocalLow` |
+| `<winPublic>` | `C:\Users\Public` | not used | `users/Public` |
+| `<winProgramData>` | `C:\ProgramData` | not used | `ProgramData` |
+| `<winDir>` | `C:\Windows` | not used | `windows` |
+| `<xdgData>` | not used | `$XDG_DATA_HOME` (`~/.local/share`) | not used |
+| `<xdgConfig>` | not used | `$XDG_CONFIG_HOME` (`~/.config`) | not used |
 
-The Proton and Wine prefix comes from the game's `LaunchSpec`, so a Windows save restores into the right prefix on a Steam Deck.
+The Proton and Wine prefix comes from the game's `LaunchSpec`, so a Windows save restores into the right prefix on a Steam Deck. Under Proton, `drive_c` is `<compatdata>/pfx/drive_c` and `<user>` is `steamuser`; under Wine, `drive_c` is `$WINEPREFIX/drive_c` and `<user>` is the login name.
+
+Rules (implemented in `firekeeper-core`, `PathTemplate::resolve` and `PathTemplate::from_path`):
+
+- Names match the Ludusavi manifest where it has the same placeholder. Ludusavi's `<base>` (the install folder) maps to our `<root>`; the manifest locator translates it.
+- A placeholder may only be the first segment. Other segments are literal (glob characters are kept) and may not be empty, `.` or `..`, or contain a backslash.
+- A template whose placeholder has no value on a device (for example `<xdgData>` on Windows) does not apply there and is skipped, not an error for the game.
+- A template may also be an absolute path (`/opt/game` or `D:/Games`). These only resolve on their own OS and are used only when no placeholder matches.
+- `from_path` turns a folder the user picked into a template, using the placeholder with the deepest match (`<root>` wins ties).
 
 **Emulator profiles.** v1 ships profiles for RetroArch, Dolphin, PCSX2, PPSSPP, DuckStation and Ryujinx-family Switch emulators. Each profile knows where that emulator keeps saves and how to split them per game (by ROM filename, game ID or title ID). Save states are opt-in, because they are large and often tied to an emulator version. Any emulator without a profile falls back to syncing its whole save folder as one entry. Profiles are data files (TOML) in `profiles/`, so adding one is a pull request with no Rust code.
 

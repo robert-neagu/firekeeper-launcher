@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- Path templates: `PathTemplate::resolve` and `from_path`, `Placeholder`, `DeviceDirs::detect` and `PathContext::for_game`, with Proton and Wine prefixes. New `Error::Template` kind.
 - Cargo workspace with the `firekeeper-core` crate.
 - Repository tooling: `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.editorconfig`, `.gitattributes`.
 - Design document in `docs/design.md`.

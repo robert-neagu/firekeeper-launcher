@@ -190,8 +190,8 @@ impl StorageBackend for FakeStorage {
     }
 }
 
-/// A [`SaveLocator`] that returns a fixed spec and resolves templates of the
-/// form `<placeholder>/rest/of/path` from the [`PathContext`].
+/// A [`SaveLocator`] that returns a fixed spec and resolves it with the real
+/// path-template resolver.
 pub struct FakeLocator {
     id: &'static str,
     spec: Option<SaveSpec>,
@@ -216,21 +216,7 @@ impl SaveLocator for FakeLocator {
     fn resolve(&self, spec: &SaveSpec, ctx: &PathContext) -> Result<Vec<PathBuf>> {
         spec.paths
             .iter()
-            .map(|template| {
-                let text = template.as_str();
-                let (name, rest) = text
-                    .strip_prefix('<')
-                    .and_then(|t| t.split_once('>'))
-                    .ok_or_else(|| {
-                        Error::InvalidData(format!("{text:?} does not start with a placeholder"))
-                    })?;
-                let base = ctx
-                    .get(name)
-                    .ok_or_else(|| Error::NotFound(format!("placeholder <{name}>")))?;
-                let mut path = base.to_path_buf();
-                path.extend(rest.split('/').filter(|c| !c.is_empty()));
-                Ok(path)
-            })
+            .map(|template| Ok(template.resolve(ctx)?))
             .collect()
     }
 }

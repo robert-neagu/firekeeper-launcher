@@ -20,6 +20,9 @@ pub enum Error {
     /// A service the module depends on (a server, a host API) cannot be reached.
     #[error("unavailable: {0}")]
     Unavailable(String),
+    /// A path template could not be resolved.
+    #[error(transparent)]
+    Template(#[from] crate::TemplateError),
     /// A filesystem or I/O error.
     #[error(transparent)]
     Io(#[from] std::io::Error),
