@@ -81,6 +81,9 @@ struct VersionArgs {
     version: String,
 }
 
+// `AddArgs` holds several paths, which are larger on Windows. The value is
+// parsed once per run, so boxing it would gain nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 enum GameCommand {
     /// Add a game to the library.
