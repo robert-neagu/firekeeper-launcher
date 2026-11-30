@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["crates/core", "crates/saves"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,12 @@ authors = ["Firekeeper Launcher contributors"]
 
 # Shared dependency versions. Crates opt in with `name.workspace = true`.
 [workspace.dependencies]
+firekeeper-core = { path = "crates/core", version = "0.1.0" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "gzip"] }
+serde_yaml_ng = "0.10"
+strsim = "0.11"
+tempfile = "3"
+tracing = "0.1"
 async-trait = "0.1"
 blake3 = "1"
 dirs = "6"

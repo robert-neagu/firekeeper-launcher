@@ -1,0 +1,7 @@
+//! Save detection, snapshots, versioning and restore for Firekeeper Launcher.
+//!
+//! Each save locator in this crate implements
+//! [`firekeeper_core::SaveLocator`] and is registered in the app's
+//! [`firekeeper_core::Registry`].
+
+pub mod manifest;

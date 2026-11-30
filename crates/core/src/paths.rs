@@ -847,7 +847,10 @@ mod tests {
         };
         let resolved = spec.resolve_paths(&ctx);
         assert_eq!(resolved.paths.len(), 1);
-        assert_eq!(resolved.not_applicable, [PathTemplate::new("<winDocuments>/b")]);
+        assert_eq!(
+            resolved.not_applicable,
+            [PathTemplate::new("<winDocuments>/b")]
+        );
         assert_eq!(resolved.invalid.len(), 1);
     }
 

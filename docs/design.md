@@ -204,6 +204,9 @@ When a game is added, Firekeeper asks each `SaveLocator` in order and takes the 
 1. **Emulator profile.** If the game is emulated, the emulator's profile maps that game to its own save files.
 2. **Catalog hint.** Catalog entries can declare save paths, which matters most for recomps and ports the manifest doesn't know.
 3. **Manifest.** Match the title against the Ludusavi manifest. It is downloaded at runtime from its upstream URL, never committed to the repo, refreshed weekly and cached offline. Fuzzy matches are shown for confirmation, never applied silently.
+   - Only exact matches are detected automatically: equal after ignoring case, punctuation and ™/®/©, or through a manifest alias. Anything else returns ranked candidates (Jaro-Winkler ≥ 0.88, top 5) for the user to pick. Two entries that look identical once normalised are also returned as candidates.
+   - Translation: Ludusavi's `<base>` becomes `<root>`; `<storeUserId>`, `<osUserName>`, `<storeGameId>` and `<game>` become `*`; paths under Ludusavi's `<root>` (a store's library, such as Steam Cloud `userdata`) are skipped. Only `save`-tagged or untagged entries are kept, and macOS-only entries are dropped. Other `when` conditions are ignored.
+   - The cache (`manifest.yaml` plus ETag and fetch time) is only replaced by a download that parses, and files are swapped by rename.
 4. **Manual.** The user picks one or more folders or files, with optional include and exclude globs.
 
 Before the first sync, Firekeeper shows a preview of the files it found and their total size. If a spec matches more than 500 MB, it warns, because that usually means it caught game data instead of saves.
