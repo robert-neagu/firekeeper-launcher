@@ -446,7 +446,7 @@ fn read_dir_sorted(dir: &Path) -> Result<Vec<(PathBuf, String, EntryKind)>, Snap
 }
 
 /// `path` relative to `base`, with `/` separators.
-fn relative_string(base: &Path, path: &Path) -> Result<String, SnapshotError> {
+pub(crate) fn relative_string(base: &Path, path: &Path) -> Result<String, SnapshotError> {
     let relative = path.strip_prefix(base).unwrap_or(path);
     let mut parts = Vec::new();
     for component in relative.components() {
@@ -459,7 +459,7 @@ fn relative_string(base: &Path, path: &Path) -> Result<String, SnapshotError> {
     Ok(parts.join("/"))
 }
 
-fn hash_file(path: &Path) -> std::io::Result<Hash> {
+pub(crate) fn hash_file(path: &Path) -> std::io::Result<Hash> {
     let mut hasher = blake3::Hasher::new();
     hasher.update_reader(File::open(path)?)?;
     Ok(Hash::from_bytes(*hasher.finalize().as_bytes()))
@@ -502,6 +502,82 @@ fn parent_template(template: &PathTemplate) -> Option<PathTemplate> {
     } else {
         parent
     }))
+}
+
+/// Whether scanning `spec` on this device could include the file at
+/// `target`: it lies under one of the spec's paths, matches that path's
+/// pattern, and passes the include and exclude filter.
+///
+/// Restore uses this so a version can never write outside the game's save
+/// locations.
+pub fn covers(spec: &SaveSpec, filter: &SaveFilter, ctx: &PathContext, target: &Path) -> bool {
+    spec.paths
+        .iter()
+        .any(|template| covered_by(template, filter, ctx, target))
+}
+
+fn covered_by(
+    template: &PathTemplate,
+    filter: &SaveFilter,
+    ctx: &PathContext,
+    target: &Path,
+) -> bool {
+    let (base, pattern) = split_glob(template);
+    let Ok(base_dir) = base.resolve(ctx) else {
+        return false;
+    };
+    let Ok(rest) = target.strip_prefix(&base_dir) else {
+        return false;
+    };
+    let Some(parts) = rest
+        .components()
+        .map(|c| c.as_os_str().to_str())
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return false;
+    };
+    match pattern {
+        // A single file: the spec path itself, filtered by its name.
+        None if parts.is_empty() => target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| filter.matches(name)),
+        // A folder: anything under it.
+        None => filter.matches(&parts.join("/")),
+        Some(pattern) => {
+            if parts.is_empty() || !filter.matches(&parts.join("/")) {
+                return false;
+            }
+            pattern_covers(&pattern, &parts)
+        }
+    }
+}
+
+/// Whether `parts` (a path relative to the pattern's base) or one of its
+/// ancestors matches `pattern`, using the same rules as [`scan`].
+fn pattern_covers(pattern: &str, parts: &[&str]) -> bool {
+    let build = |p: &str| {
+        GlobBuilder::new(p)
+            .literal_separator(true)
+            .backslash_escape(false)
+            .build()
+            .ok()
+            .map(|g| g.compile_matcher())
+    };
+    if pattern.split('/').any(|s| s == "**") {
+        let Some(matcher) = build(pattern) else {
+            return false;
+        };
+        return (1..=parts.len()).any(|k| matcher.is_match(parts[..k].join("/")));
+    }
+    let segments: Vec<&str> = pattern.split('/').collect();
+    if parts.len() < segments.len() {
+        return false;
+    }
+    segments
+        .iter()
+        .zip(parts)
+        .all(|(segment, part)| build(segment).is_some_and(|m| m.is_match(part)))
 }
 
 /// How two snapshots differ, file by file.

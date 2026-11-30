@@ -18,9 +18,11 @@ serde_json.workspace = true
 serde_yaml_ng.workspace = true
 strsim.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 firekeeper-core = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

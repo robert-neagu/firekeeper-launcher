@@ -7,4 +7,5 @@
 pub mod filter;
 pub mod manifest;
 pub mod manual;
+pub mod restore;
 pub mod snapshot;
