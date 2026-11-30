@@ -6,3 +6,24 @@
 //! module registry, the event bus and the test fakes in `testing`.
 //!
 //! It depends on no other crate in the workspace. See `docs/design.md`.
+
+mod catalog;
+mod device;
+mod game;
+mod hash;
+mod ids;
+mod install;
+mod save;
+mod timestamp;
+
+pub use catalog::{AssetRule, AssetRules, CatalogEntry, EntryKind, Platform, RepoHost, RepoRef};
+pub use device::{Device, Os};
+pub use game::{ArtworkRef, Game, GameKind};
+pub use hash::{Hash, ParseHashError};
+pub use ids::{DeviceId, GameId, VersionId};
+pub use install::{Install, LaunchSpec, RunnerConfig};
+pub use save::{
+    FileEntry, Glob, PathTemplate, RegistryKey, RelPath, RelPathError, SaveSource, SaveSpec,
+    SaveVersion,
+};
+pub use timestamp::Timestamp;

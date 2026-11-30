@@ -119,7 +119,7 @@ pub struct SaveVersion {
     pub game: GameId,
     pub device: DeviceId,           // where it was made
     pub parent: Option<VersionId>,  // version it was based on; used to detect conflicts
-    pub manifest: Vec<FileEntry>,   // relative path, size, BLAKE3 hash, mtime
+    pub manifest: Vec<FileEntry>,   // root template, relative path, size, BLAKE3 hash, mtime
     pub size: u64,
     pub created_at: Timestamp,
     pub pinned: bool,               // excluded from retention cleanup
@@ -136,6 +136,8 @@ Key decisions:
 - Paths are stored as templates (`<home>`, `<winDocuments>`, `<xdgData>`, `<root>` for the install folder) and resolved per device. This is what lets a save made on Windows restore on Linux under Proton.
 - `SaveVersion.parent` forms a history chain per game. A new upload whose parent is not the current head is a conflict.
 - File contents are hashed with BLAKE3, so unchanged files are never re-uploaded and the server stores each blob once.
+- Each `FileEntry` records which `SaveSpec` path it was found under (`root`) and a `RelPath` relative to it. `RelPath` always uses `/` and is validated so it can never escape its root (no `..`, no absolute paths, no drive letters, no backslashes).
+- Timestamps are a `Timestamp` newtype stored in UTC and serialized as RFC 3339. The date library behind it is not part of the public API.
 
 ## Module interfaces
 
