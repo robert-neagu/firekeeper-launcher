@@ -12,6 +12,7 @@ authors = ["Firekeeper Launcher contributors"]
 
 # Shared dependency versions. Crates opt in with `name.workspace = true`.
 [workspace.dependencies]
+globset = { version = "0.4", default-features = false }
 firekeeper-core = { path = "crates/core", version = "0.1.0" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "gzip"] }
 serde_yaml_ng = "0.10"

@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 firekeeper-core.workspace = true
+globset.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

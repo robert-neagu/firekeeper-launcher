@@ -208,6 +208,9 @@ When a game is added, Firekeeper asks each `SaveLocator` in order and takes the 
    - Translation: Ludusavi's `<base>` becomes `<root>`; `<storeUserId>`, `<osUserName>`, `<storeGameId>` and `<game>` become `*`; paths under Ludusavi's `<root>` (a store's library, such as Steam Cloud `userdata`) are skipped. Only `save`-tagged or untagged entries are kept, and macOS-only entries are dropped. Other `when` conditions are ignored.
    - The cache (`manifest.yaml` plus ETag and fetch time) is only replaced by a download that parses, and files are swapped by rename.
 4. **Manual.** The user picks one or more folders or files, with optional include and exclude globs.
+   - Picked paths are stored as templates via `PathTemplate::from_path` (deepest placeholder wins), so they work on other devices. Paths inside another picked folder, and duplicates, are dropped.
+   - Templates are glob patterns, so glob characters in real names are escaped (`Saves [old]` becomes `Saves [[]old[]]`).
+   - Include and exclude patterns are matched against a file's path relative to its save folder: a pattern without `/` matches the file name at any depth, one with `/` is anchored; `*` never crosses `/`, `**` does; matching is case-sensitive; exclude wins.
 
 Before the first sync, Firekeeper shows a preview of the files it found and their total size. If a spec matches more than 500 MB, it warns, because that usually means it caught game data instead of saves.
 

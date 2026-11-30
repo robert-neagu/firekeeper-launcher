@@ -348,6 +348,10 @@ impl PathTemplate {
     /// `<root>` wins over other placeholders of the same length. If no
     /// placeholder matches, the result is an absolute template that only
     /// works on this OS.
+    ///
+    /// Templates are glob patterns, so glob characters in folder and file
+    /// names (`*`, `?`, `[`, `]`, `{`, `}`) are escaped as one-character
+    /// classes, such as `[[]`. A Windows drive (`D:`) is never escaped.
     pub fn from_path(path: &Path, ctx: &PathContext) -> Result<Self, TemplateError> {
         let best = Placeholder::ALL
             .into_iter()
@@ -368,9 +372,13 @@ impl PathTemplate {
         };
         for component in rest.components() {
             let part = match component {
-                Component::Normal(part) => part
-                    .to_str()
-                    .ok_or_else(|| TemplateError::NotUtf8(path.to_path_buf()))?,
+                Component::Normal(part) => {
+                    let part = part
+                        .to_str()
+                        .ok_or_else(|| TemplateError::NotUtf8(path.to_path_buf()))?;
+                    parts.push(escape_glob(part));
+                    continue;
+                }
                 Component::Prefix(prefix) => prefix
                     .as_os_str()
                     .to_str()
@@ -429,6 +437,21 @@ impl SaveSpec {
         }
         out
     }
+}
+
+/// Escapes glob metacharacters so a literal name matches only itself.
+pub fn escape_glob(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        if matches!(ch, '*' | '?' | '[' | ']' | '{' | '}') {
+            out.push('[');
+            out.push(ch);
+            out.push(']');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Splits a template into its base and the remaining segments.
@@ -796,6 +819,19 @@ mod tests {
             let template = PathTemplate::from_path(&path, &ctx).unwrap();
             assert_eq!(template.resolve_for(&ctx, Os::Linux).unwrap(), path);
         }
+    }
+
+    #[test]
+    fn from_path_escapes_glob_characters() {
+        let ctx = PathContext::new().with("home", "/home/deck");
+        let path = PathBuf::from("/home/deck")
+            .join("Saves [old]")
+            .join("a{1}*?");
+        assert_eq!(
+            PathTemplate::from_path(&path, &ctx).unwrap().as_str(),
+            "<home>/Saves [[]old[]]/a[{]1[}][*][?]"
+        );
+        assert_eq!(escape_glob("plain name"), "plain name");
     }
 
     #[test]

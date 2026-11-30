@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- Manual save locator: `spec_from_selection`, `ManualLocator`, and `SaveFilter` for include and exclude globs (`globset`). `PathTemplate::from_path` escapes glob characters.
 - `firekeeper-saves` crate with the Ludusavi manifest locator: parsing, exact and fuzzy lookup, translation to `SaveSpec`, and an ETag-aware download cache. `SaveSpec::resolve_paths` in core.
 - Path templates: `PathTemplate::resolve` and `from_path`, `Placeholder`, `DeviceDirs::detect` and `PathContext::for_game`, with Proton and Wine prefixes. New `Error::Template` kind.
 - Cargo workspace with the `firekeeper-core` crate.
