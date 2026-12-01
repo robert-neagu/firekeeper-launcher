@@ -709,11 +709,7 @@ async fn undo_refuses_to_write_through_a_symlink() {
         }]
     );
     assert_eq!(
-        read_to_string(&outside.join("b.sav")),
+        fs::read_to_string(outside.join("b.sav")).unwrap(),
         "not a save, keep me"
     );
-}
-
-fn read_to_string(path: &Path) -> String {
-    fs::read_to_string(path).unwrap()
 }
