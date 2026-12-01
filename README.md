@@ -37,7 +37,7 @@ cargo run -p firekeeper-cli -- restore "My Game" [version] --dry-run
 cargo run -p firekeeper-cli -- prune --dry-run                 # old versions and recovery folders
 ```
 
-Every command that changes files has `--dry-run`. A restore copies the files it replaces to a recovery folder first; `firekeeper undo <folder>` puts them back. Set `FIREKEEPER_HOME` (or `--home`) to keep config, library and storage in one folder, for example to try it out.
+The full guide is [`docs/cli.md`](docs/cli.md). Every command that changes files has `--dry-run`. A restore copies the files it replaces to a recovery folder first; `firekeeper undo <folder>` puts them back. Set `FIREKEEPER_HOME` (or `--home`) to keep config, library and storage in one folder, for example to try it out.
 
 ## Credits
 
