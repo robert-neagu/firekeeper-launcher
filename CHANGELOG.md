@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) Server maintenance job: retention and blob cleanup on a schedule (`maintenance_interval_hours`, `blob_grace_minutes`, `[retention]` in the server config). `firekeeper-saves` has a default `manifest` feature.
 - (Draft) `firekeeper-storage-server`: `ServerStorage`, `pair`, `TokenStore` with keychain and memory stores. Server: `Options`/`open_with`, `POST /api/v1/blobs/cleanup`.
 - (Draft) The server stores the authenticated device on each commit. `StorageBackend::commit` may record the authenticated device instead of `version.device`; the conformance suite ignores `device` when comparing versions.
 - (Draft, before Gate M1) `firekeeper-server`: axum + SQLite server with config file and env vars, `/api/v1/health`, owner setup, owner login, device pairing and revocation, and the save endpoints. `storage_conformance!(async make)`.

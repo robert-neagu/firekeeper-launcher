@@ -9,13 +9,21 @@
 //! public_url = "https://saves.example.com"   # used to print the setup link
 //! insecure_local = false
 //! log_format = "text"                        # or "json"
+//! maintenance_interval_hours = 24            # retention and blob cleanup
+//! blob_grace_minutes = 60                    # unused blobs younger than this stay
+//!
+//! [retention]
+//! keep_last = 20                             # versions always kept per game
+//! keep_daily_days = 30                       # plus the newest of each day
 //! ```
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use firekeeper_saves::retention::RetentionPolicy;
 use serde::Deserialize;
 
 /// Run the Firekeeper server.
@@ -59,6 +67,17 @@ struct FileConfig {
     #[serde(default)]
     insecure_local: bool,
     log_format: Option<LogFormat>,
+    maintenance_interval_hours: Option<u64>,
+    blob_grace_minutes: Option<u64>,
+    #[serde(default)]
+    retention: RetentionConfig,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RetentionConfig {
+    keep_last: Option<usize>,
+    keep_daily_days: Option<u32>,
 }
 
 #[tokio::main]
@@ -96,7 +115,36 @@ async fn main() -> Result<()> {
             .init(),
     }
 
-    let server = firekeeper_server::open(&data_dir, insecure_local).await?;
+    let interval_hours = file.maintenance_interval_hours.unwrap_or(24);
+    anyhow::ensure!(
+        interval_hours > 0,
+        "maintenance_interval_hours must be at least 1"
+    );
+    let defaults = RetentionPolicy::default();
+    let policy = RetentionPolicy {
+        keep_last: file.retention.keep_last.unwrap_or(defaults.keep_last),
+        keep_daily_days: file
+            .retention
+            .keep_daily_days
+            .unwrap_or(defaults.keep_daily_days),
+    };
+    let options = firekeeper_server::Options {
+        insecure_local,
+        blob_grace: Duration::from_secs(file.blob_grace_minutes.unwrap_or(60) * 60),
+    };
+    let server = firekeeper_server::open_with(&data_dir, &options).await?;
+    firekeeper_server::maintenance::spawn(
+        server.storage.clone(),
+        policy,
+        Duration::from_secs(60),
+        Duration::from_secs(interval_hours * 3600),
+    );
+    tracing::info!(
+        keep_last = policy.keep_last,
+        keep_daily_days = policy.keep_daily_days,
+        interval_hours,
+        "maintenance scheduled"
+    );
     if let Some(token) = &server.setup_token {
         tracing::warn!(
             "no owner yet: open {}/setup?token={token} to set the owner password (works once)",
