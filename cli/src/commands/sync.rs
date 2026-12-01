@@ -1,5 +1,7 @@
 //! `firekeeper backup`, `restore`, `undo`, `history`, `pin` and `unpin`.
 
+use std::collections::HashSet;
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -7,7 +9,8 @@ use firekeeper_core::{
     CommitOutcome, FileEntry, Hash, SaveVersion, StorageBackend, Timestamp, VersionId,
 };
 use firekeeper_saves::restore::{
-    FileAction, Problem, RestoreError, RestoreOptions, plan_restore, read_recovery, undo_restore,
+    FileAction, Problem, RestoreError, RestoreOptions, RestorePlan, UndoOptions, plan_restore,
+    read_recovery, undo_restore,
 };
 use firekeeper_saves::snapshot::{ScanOptions, diff, scan};
 
@@ -153,6 +156,7 @@ pub async fn restore(
     version: Option<&str>,
     dry_run: bool,
     keep_extra: bool,
+    yes: bool,
 ) -> Result<()> {
     let game = app.library.find(query)?;
     let Some(spec) = &game.game.save_spec else {
@@ -169,16 +173,15 @@ pub async fn restore(
     };
     let head_id = head.id;
     let ctx = path_context(game)?;
+    let windows = windows_names(game);
     let options = RestoreOptions {
         remove_extra_files: !keep_extra,
-        windows_names: windows_names(game),
+        windows_names: windows,
     };
     let plan = match plan_restore(target, spec, &ctx, &options) {
         Ok(plan) => plan,
         Err(RestoreError::NeedsUser(problems)) => {
-            for problem in &problems {
-                eprintln!("  {}", describe(problem));
-            }
+            print_problems(&problems);
             bail!("the restore was refused; nothing was changed");
         }
         Err(err) => return Err(err.into()),
@@ -196,18 +199,49 @@ pub async fn restore(
     for path in &plan.removals {
         println!("  remove    {}", path.display());
     }
+    for path in &plan.leftovers {
+        println!("  remove leftover {}", path.display());
+    }
     let unchanged = plan
         .files
         .iter()
         .filter(|f| f.action == FileAction::Unchanged)
         .count();
     println!("  ({unchanged} file(s) already match)");
+
+    // Local changes that were never backed up and that this restore would
+    // replace or remove.
+    let previous = last_synced_files(storage.as_ref(), game.game.id, game.last_synced).await?;
+    let lost = unsynced_losses(spec, &ctx, &previous, &plan, windows)?;
+    let recovery_root = app.recovery_root();
+    if !lost.is_empty() {
+        println!(
+            "\n{} file(s) changed since your last backup and would be replaced:",
+            lost.len()
+        );
+        for path in &lost {
+            println!("  {}", path.display());
+        }
+        println!(
+            "Copies go to a recovery folder in {} first; `firekeeper undo` brings them back.",
+            recovery_root.display()
+        );
+    }
     if dry_run {
         println!("Dry run: nothing was changed.");
         return Ok(());
     }
+    if !lost.is_empty() && !yes {
+        if !std::io::stdin().is_terminal() {
+            bail!(
+                "not restoring over changes that were never backed up; rerun with --yes to confirm"
+            );
+        }
+        if !confirm("Restore anyway?")? {
+            bail!("cancelled; nothing was changed");
+        }
+    }
 
-    let recovery_root = app.recovery_root();
     let report =
         firekeeper_saves::restore::restore(&plan, storage.as_ref(), &recovery_root).await?;
 
@@ -217,6 +251,12 @@ pub async fn restore(
     app.library.find_mut(query)?.last_synced = Some(head_id);
     app.library.save()?;
 
+    if report.leftovers_removed > 0 {
+        println!(
+            "Removed {} leftover temporary file(s) from an interrupted restore.",
+            report.leftovers_removed
+        );
+    }
     match report.recovery {
         Some(recovery) => {
             println!(
@@ -234,6 +274,67 @@ pub async fn restore(
     Ok(())
 }
 
+/// Local files added or changed since `previous` (the last synced version)
+/// that `plan` would overwrite or remove.
+fn unsynced_losses(
+    spec: &firekeeper_core::SaveSpec,
+    ctx: &firekeeper_core::PathContext,
+    previous: &[FileEntry],
+    plan: &RestorePlan,
+    windows: bool,
+) -> Result<Vec<PathBuf>> {
+    let key = |p: &Path| {
+        let text = p.to_string_lossy();
+        if windows {
+            text.to_lowercase()
+        } else {
+            text.into_owned()
+        }
+    };
+    let current = scan(spec, ctx, &ScanOptions::default())?;
+    let changes = diff(previous, &current.snapshot.files);
+    let entry_key = |f: &FileEntry| (f.root.clone(), f.path.clone());
+    let changed: HashSet<_> = changes
+        .added
+        .iter()
+        .chain(changes.changed.iter().map(|(_, new)| new))
+        .map(entry_key)
+        .collect();
+    let touched: HashSet<String> = plan
+        .files
+        .iter()
+        .filter(|f| f.action == FileAction::Overwrite)
+        .map(|f| key(&f.target))
+        .chain(plan.removals.iter().map(|p| key(p)))
+        .collect();
+    Ok(current
+        .snapshot
+        .files
+        .iter()
+        .zip(current.disk_paths)
+        .filter(|(file, disk)| changed.contains(&entry_key(file)) && touched.contains(&key(disk)))
+        .map(|(_, disk)| disk)
+        .collect())
+}
+
+/// Asks a yes/no question on the terminal; anything but y/yes is no.
+fn confirm(question: &str) -> Result<bool> {
+    print!("{question} [y/N] ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
+}
+
+fn print_problems(problems: &[Problem]) {
+    for problem in problems {
+        eprintln!("  {}", describe(problem));
+    }
+}
+
 fn describe(problem: &Problem) -> String {
     match problem {
         Problem::NotApplicable { root } => {
@@ -243,6 +344,10 @@ fn describe(problem: &Problem) -> String {
         Problem::OutsideSaveSpec { target } => {
             format!("{} is outside this game's save locations", target.display())
         }
+        Problem::OutsideRecordedRoot { target } => format!(
+            "{} is outside the save folder recorded for it (was the recovery folder edited?)",
+            target.display()
+        ),
         Problem::Symlink { path } => format!("{} is a symlink", path.display()),
         Problem::NotAFile { target } => {
             format!("{} is a folder, not a file", target.display())
@@ -260,10 +365,45 @@ fn describe(problem: &Problem) -> String {
 }
 
 /// `undo`.
-pub async fn undo(app: &App, recovery: &str, dry_run: bool) -> Result<()> {
+pub async fn undo(app: &App, recovery: &str, dry_run: bool, force: bool) -> Result<()> {
     let root = app.recovery_root();
     let dir = find_recovery(&root, recovery)?;
     let info = read_recovery(&dir).await?;
+    let outside = !is_inside(&dir, &root);
+    if outside {
+        if !force {
+            bail!(
+                "{} is not inside the recovery folder {}; add --force if you are sure",
+                dir.display(),
+                root.display()
+            );
+        }
+        eprintln!(
+            "warning: {} is outside the recovery folder {}; continuing because of --force",
+            dir.display(),
+            root.display()
+        );
+    }
+
+    // The game's current save locations, to check every target against.
+    let game = app.library.games().iter().find(|g| g.game.id == info.game);
+    let spec_and_ctx = match game {
+        Some(g) => match &g.game.save_spec {
+            Some(spec) => Some((spec.clone(), path_context(g)?)),
+            None => None,
+        },
+        None => None,
+    };
+    if spec_and_ctx.is_none() {
+        if !force {
+            bail!(
+                "the game of this recovery folder is not in the library or has no save \
+                 locations, so its files cannot be checked; add --force if you are sure"
+            );
+        }
+        eprintln!("warning: the files cannot be checked against the game's save locations");
+    }
+
     println!("{} ({}):", info.reason, info.created_at);
     for path in &info.restores {
         println!("  put back  {}", path.display());
@@ -275,7 +415,30 @@ pub async fn undo(app: &App, recovery: &str, dry_run: bool) -> Result<()> {
         println!("Dry run: nothing was changed.");
         return Ok(());
     }
-    let report = undo_restore(&dir, &root).await?;
+    let options = UndoOptions {
+        spec: spec_and_ctx.as_ref().map(|(spec, ctx)| (spec, ctx)),
+        allow_outside_root: force,
+        allow_uncovered: force,
+    };
+    let report = match undo_restore(&dir, &root, &options).await {
+        Ok(report) => report,
+        Err(RestoreError::NeedsUser(problems)) => {
+            print_problems(&problems);
+            let hint = if problems
+                .iter()
+                .all(|p| matches!(p, Problem::OutsideSaveSpec { .. }))
+            {
+                " (the save locations changed since the restore? add --force if you are sure)"
+            } else {
+                ""
+            };
+            bail!("the undo was refused; nothing was changed{hint}");
+        }
+        Err(err) => return Err(err.into()),
+    };
+    if force && spec_and_ctx.is_some() {
+        eprintln!("warning: --force also allowed files outside the current save locations");
+    }
     println!(
         "Done: {} written, {} removed.",
         report.written, report.removed
@@ -287,6 +450,14 @@ pub async fn undo(app: &App, recovery: &str, dry_run: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Whether `path` is inside `root`, comparing real paths.
+fn is_inside(path: &Path, root: &Path) -> bool {
+    match (std::fs::canonicalize(path), std::fs::canonicalize(root)) {
+        (Ok(path), Ok(root)) => path != root && path.starts_with(root),
+        _ => false,
+    }
 }
 
 /// A recovery folder given as a path, or as its name under the recovery

@@ -53,6 +53,10 @@ enum Command {
         /// removing them (they are copied to the recovery folder either way).
         #[arg(long)]
         keep_extra: bool,
+        /// Replace local changes that were never backed up without asking
+        /// (they are copied to the recovery folder first).
+        #[arg(long)]
+        yes: bool,
     },
     /// Undo a restore, using the recovery folder it printed.
     Undo {
@@ -61,6 +65,10 @@ enum Command {
         /// Show what would change without changing anything.
         #[arg(long)]
         dry_run: bool,
+        /// Allow a recovery folder outside the recovery root, and files the
+        /// game's current save locations no longer cover.
+        #[arg(long)]
+        force: bool,
     },
     /// List a game's versions, newest first.
     History {
@@ -190,10 +198,23 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             version,
             dry_run,
             keep_extra,
+            yes,
         } => {
-            commands::sync::restore(&mut app, &game, version.as_deref(), dry_run, keep_extra).await
+            commands::sync::restore(
+                &mut app,
+                &game,
+                version.as_deref(),
+                dry_run,
+                keep_extra,
+                yes,
+            )
+            .await
         }
-        Command::Undo { recovery, dry_run } => commands::sync::undo(&app, &recovery, dry_run).await,
+        Command::Undo {
+            recovery,
+            dry_run,
+            force,
+        } => commands::sync::undo(&app, &recovery, dry_run, force).await,
         Command::History { game } => commands::sync::history(&app, &game).await,
         Command::Pin(args) => {
             commands::sync::set_pinned(&app, &args.game, &args.version, true).await

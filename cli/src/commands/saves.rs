@@ -169,6 +169,10 @@ pub fn preview(app: &App, query: &str) -> Result<()> {
             SkipReason::NotApplicable => "does not apply on this device".to_owned(),
             SkipReason::Missing => "not found".to_owned(),
             SkipReason::Symlink => "symlink, not followed".to_owned(),
+            SkipReason::FirekeeperTemp => {
+                "leftover from an interrupted restore; never synced, the next restore removes it"
+                    .to_owned()
+            }
             SkipReason::InvalidTemplate(err) => format!("invalid: {err}"),
             SkipReason::InvalidGlob(err) => format!("invalid pattern: {err}"),
         };

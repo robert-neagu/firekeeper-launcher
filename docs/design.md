@@ -326,7 +326,7 @@ The library is a cover-art grid like Steam's, with fewer layers. One click opens
 
 Commands: `game add|list|remove`, `saves detect|set|preview`, `backup`, `restore [version]` (latest by default), `undo <recovery>`, `history`, `pin`, `unpin`. Everything that changes files has `--dry-run`. Games and versions are named by title or by short ID (the last 8 characters, since UUIDv7 IDs share their first characters).
 
-Sync rules in the CLI: a backup's parent is the version this device last synced; if the latest backup is newer than that, the backup is refused and the user is told to restore first (the restore copies their files to recovery). Restoring the latest version marks the device as synced with it; restoring an older one marks it as synced with the latest, so the next backup makes the restored content the new latest version.
+Sync rules in the CLI: a backup's parent is the version this device last synced; if the latest backup is newer than that, the backup is refused and the user is told to restore first (the restore copies their files to recovery). Before a restore replaces or removes local files that changed since the version this device last synced (changes never backed up), it lists them, says they go to the recovery folder, and asks on a terminal; elsewhere it needs `--yes`. `undo` only accepts recovery folders inside the recovery root and only writes where the game's current save locations reach; `--force` overrides both, with a warning. Restoring the latest version marks the device as synced with it; restoring an older one marks it as synced with the latest, so the next backup makes the restored content the new latest version.
 
 ## Server
 

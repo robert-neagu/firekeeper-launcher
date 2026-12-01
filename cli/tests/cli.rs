@@ -338,3 +338,127 @@ fn a_bad_config_is_reported() {
     fs::write(pc.home.join("config.toml"), "[storag]\n").unwrap();
     assert!(pc.fails(&["game", "list"]).contains("config.toml"));
 }
+
+/// A game backed up once, with one save file. Returns (device, saves dir,
+/// the first version's short ID).
+fn backed_up(dir: &Path) -> (Device, PathBuf, String) {
+    let pc = Device::new(dir, "pc");
+    let saves = dir.join("saves");
+    write(&saves.join("slot.sav"), "backed up");
+    pc.ok(&["game", "add", "Game"]);
+    pc.ok(&["saves", "set", "Game", saves.to_str().unwrap()]);
+    let v1 = version_id(&pc.ok(&["backup", "Game"]));
+    (pc, saves, v1)
+}
+
+#[test]
+fn restore_asks_before_replacing_changes_that_were_never_backed_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, saves, _) = backed_up(dir.path());
+    write(&saves.join("slot.sav"), "played since, not backed up");
+
+    // Not a terminal and no --yes: refused, nothing changed.
+    let err = pc.fails(&["restore", "Game"]);
+    assert!(err.contains("--yes"), "{err}");
+    assert_eq!(read(&saves.join("slot.sav")), "played since, not backed up");
+
+    // The dry run shows what would be lost.
+    let dry = pc.ok(&["restore", "Game", "--dry-run"]);
+    assert!(dry.contains("changed since your last backup"), "{dry}");
+    assert!(dry.contains("slot.sav"), "{dry}");
+
+    // --yes restores, and the lost file is in the recovery folder.
+    let out = pc.ok(&["restore", "Game", "--yes"]);
+    assert_eq!(read(&saves.join("slot.sav")), "backed up");
+    let recovery = after(&out, "Undo with `firekeeper undo ")
+        .trim_end_matches('`')
+        .to_owned();
+    pc.ok(&["undo", &recovery]);
+    assert_eq!(read(&saves.join("slot.sav")), "played since, not backed up");
+}
+
+#[test]
+fn restore_does_not_ask_when_nothing_would_be_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, saves, _) = backed_up(dir.path());
+    // A file deleted locally is brought back, not lost.
+    fs::remove_file(saves.join("slot.sav")).unwrap();
+    let out = pc.ok(&["restore", "Game"]);
+    assert!(!out.contains("changed since your last backup"), "{out}");
+    assert_eq!(read(&saves.join("slot.sav")), "backed up");
+}
+
+/// Restores over a changed file (with --yes) and returns the recovery path.
+fn restore_with_recovery(pc: &Device, saves: &Path) -> String {
+    write(&saves.join("slot.sav"), "changed");
+    let out = pc.ok(&["restore", "Game", "--yes"]);
+    after(&out, "Undo with `firekeeper undo ")
+        .trim_end_matches('`')
+        .to_owned()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let dest = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_dir(&path, &dest);
+        } else {
+            fs::copy(&path, &dest).unwrap();
+        }
+    }
+}
+
+#[test]
+fn undo_refuses_recovery_folders_outside_the_recovery_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, saves, _) = backed_up(dir.path());
+    let recovery = restore_with_recovery(&pc, &saves);
+    let elsewhere = dir.path().join("copied-recovery");
+    copy_dir(Path::new(&recovery), &elsewhere);
+    let elsewhere = elsewhere.to_str().unwrap();
+
+    let err = pc.fails(&["undo", elsewhere]);
+    assert!(err.contains("--force"), "{err}");
+    assert_eq!(read(&saves.join("slot.sav")), "backed up");
+
+    let out = pc.run(&["undo", elsewhere, "--force"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("warning"));
+    assert_eq!(read(&saves.join("slot.sav")), "changed");
+}
+
+#[test]
+fn undo_refuses_files_the_save_locations_no_longer_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, saves, _) = backed_up(dir.path());
+    let recovery = restore_with_recovery(&pc, &saves);
+    let other = dir.path().join("other-saves");
+    fs::create_dir_all(&other).unwrap();
+    pc.ok(&["saves", "set", "Game", other.to_str().unwrap(), "--replace"]);
+
+    let err = pc.fails(&["undo", &recovery]);
+    assert!(err.contains("outside this game's save locations"), "{err}");
+    assert_eq!(read(&saves.join("slot.sav")), "backed up");
+
+    pc.ok(&["undo", &recovery, "--force"]);
+    assert_eq!(read(&saves.join("slot.sav")), "changed");
+}
+
+#[test]
+fn leftovers_from_a_killed_restore_are_not_backed_up_and_get_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, saves, _) = backed_up(dir.path());
+    let leftover = saves.join(".firekeeper-restore-1-0.tmp");
+    write(&leftover, "half-written");
+
+    assert!(
+        pc.ok(&["saves", "preview", "Game"])
+            .contains("interrupted restore")
+    );
+    assert!(pc.ok(&["backup", "Game"]).contains("Nothing to back up"));
+    let out = pc.ok(&["restore", "Game"]);
+    assert!(out.contains("leftover"), "{out}");
+    assert!(!leftover.exists());
+}
