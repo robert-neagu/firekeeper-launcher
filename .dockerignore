@@ -1,0 +1,9 @@
+# Keep the Docker build context small and free of local data.
+target
+.git
+data
+**/*.db
+**/*.db-*
+CLAUDE.md
+claudesteps.md
+REPORT.md
