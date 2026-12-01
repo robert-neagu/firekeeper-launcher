@@ -96,6 +96,9 @@ pub enum SkipReason {
     Missing,
     /// A symlink inside a save folder. Symlinks are never followed.
     Symlink,
+    /// A temporary file Firekeeper left behind (for example when a restore
+    /// was killed). Never synced; the next restore removes it.
+    FirekeeperTemp,
 }
 
 /// Something the scan did not include, for the preview.
@@ -139,6 +142,9 @@ pub struct ScanReport {
     pub skipped: Vec<Skipped>,
     /// The paths of the files found, parallel to `snapshot.files`.
     pub disk_paths: Vec<PathBuf>,
+    /// The resolved root folder of each file found (its `FileEntry.root` on
+    /// this device), parallel to `snapshot.files`.
+    pub root_dirs: Vec<PathBuf>,
     /// The snapshot is larger than the warning threshold.
     pub too_large: bool,
 }
@@ -162,24 +168,27 @@ pub fn scan(
 
     let mut files = Vec::with_capacity(scanner.found.len());
     let mut disk_paths = Vec::with_capacity(scanner.found.len());
+    let mut root_dirs = Vec::with_capacity(scanner.found.len());
     let mut total_size = 0u64;
-    for (_, (entry, disk)) in scanner.found {
+    for (_, (entry, disk, root_dir)) in scanner.found {
         total_size += entry.size;
         files.push(entry);
         disk_paths.push(disk);
+        root_dirs.push(root_dir);
     }
     Ok(ScanReport {
         too_large: total_size > options.large_spec_bytes,
         snapshot: Snapshot { files, total_size },
         skipped: scanner.skipped,
         disk_paths,
+        root_dirs,
     })
 }
 
 struct Scanner<'a> {
     filter: &'a SaveFilter,
     /// Keyed by (root, path) for a stable order.
-    found: BTreeMap<(String, String), (FileEntry, PathBuf)>,
+    found: BTreeMap<(String, String), (FileEntry, PathBuf, PathBuf)>,
     /// Real paths already included, so overlapping spec paths do not add a
     /// file twice.
     seen: HashSet<PathBuf>,
@@ -373,6 +382,14 @@ impl Scanner<'_> {
         base_dir: &Path,
         path: &Path,
     ) -> Result<(), SnapshotError> {
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_firekeeper_temp)
+        {
+            self.skip(root, Some(path.to_path_buf()), SkipReason::FirekeeperTemp);
+            return Ok(());
+        }
         let relative = relative_string(base_dir, path)?;
         if !self.filter.matches(&relative) || self.seen.contains(path) {
             return Ok(());
@@ -401,7 +418,7 @@ impl Scanner<'_> {
         self.seen.insert(path.to_path_buf());
         self.found.insert(
             (root.as_str().to_owned(), entry.path.as_str().to_owned()),
-            (entry, path.to_path_buf()),
+            (entry, path.to_path_buf(), base_dir.to_path_buf()),
         );
         Ok(())
     }
@@ -504,6 +521,12 @@ fn parent_template(template: &PathTemplate) -> Option<PathTemplate> {
     }))
 }
 
+/// Whether `name` is a temporary file Firekeeper creates next to save files
+/// (`.firekeeper-*.tmp`). Scans skip these and restores clean them up.
+pub fn is_firekeeper_temp(name: &str) -> bool {
+    name.starts_with(".firekeeper-") && name.ends_with(".tmp")
+}
+
 /// Whether scanning `spec` on this device could include the file at
 /// `target`: it lies under one of the spec's paths, matches that path's
 /// pattern, and passes the include and exclude filter.
@@ -511,9 +534,15 @@ fn parent_template(template: &PathTemplate) -> Option<PathTemplate> {
 /// Restore uses this so a version can never write outside the game's save
 /// locations.
 pub fn covers(spec: &SaveSpec, filter: &SaveFilter, ctx: &PathContext, target: &Path) -> bool {
-    spec.paths
-        .iter()
-        .any(|template| covered_by(template, filter, ctx, target))
+    let is_temp = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(is_firekeeper_temp);
+    !is_temp
+        && spec
+            .paths
+            .iter()
+            .any(|template| covered_by(template, filter, ctx, target))
 }
 
 fn covered_by(

@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- Restore leftovers: scans skip `.firekeeper-*.tmp` files (`SkipReason::FirekeeperTemp`) and the next restore deletes them (`RestorePlan.leftovers`). Undo checks: recovery folder inside the recovery root, targets inside their recorded save folder with no symlinks, and optionally covered by the current save spec (`UndoOptions`). `ScanReport.root_dirs`. `read_recovery`.
 - Restore: `plan_restore` (checks and dry run), `restore` (stage, recover, apply, roll back on failure) and `undo_restore`, with Windows naming checks and a spec coverage check (`snapshot::covers`).
 - `firekeeper-storage-local`: the local-folder storage backend. `Error::MissingBlobs`, returned by `commit` when blobs are absent. The storage conformance suite and `storage_conformance!` macro in `firekeeper_core::testing::conformance`; the fake storage passes it too.
 - Snapshots: `snapshot::scan` (glob expansion, BLAKE3 hashing, include/exclude, large-spec flag, symlinks skipped) and `snapshot::diff`. `FileEntry.root` is documented as always a folder.

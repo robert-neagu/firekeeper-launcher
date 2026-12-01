@@ -13,10 +13,10 @@ use firekeeper_core::{
     RelPath, SaveSource, SaveSpec, SaveVersion, StorageBackend, Timestamp, VersionId,
 };
 use firekeeper_saves::restore::{
-    FileAction, Problem, RestoreError, RestoreOptions, plan_restore, read_recovery, restore,
-    undo_restore,
+    FileAction, Problem, RestoreError, RestoreOptions, UndoOptions, plan_restore, read_recovery,
+    restore, undo_restore,
 };
-use firekeeper_saves::snapshot::{ScanOptions, scan};
+use firekeeper_saves::snapshot::{ScanOptions, SkipReason, scan};
 
 struct Env {
     _dir: tempfile::TempDir,
@@ -200,12 +200,18 @@ async fn undo_puts_back_exactly_what_was_there_and_can_itself_be_undone() {
     );
     assert_eq!(info.removes, [env.saves().join("sub").join("b.sav")]);
 
-    let undo = undo_restore(&recovery_dir, &env.recovery).await.unwrap();
-    assert_eq!(env.files(), map(STATE_B));
-
-    undo_restore(&undo.recovery.unwrap(), &env.recovery)
+    let undo = undo_restore(&recovery_dir, &env.recovery, &UndoOptions::default())
         .await
         .unwrap();
+    assert_eq!(env.files(), map(STATE_B));
+
+    undo_restore(
+        &undo.recovery.unwrap(),
+        &env.recovery,
+        &UndoOptions::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(env.files(), map(STATE_A));
     assert!(temp_files(&env.home).is_empty());
 }
@@ -514,4 +520,200 @@ fn writing_through_a_symlink_is_refused() {
             path: env.saves().join("link")
         }]
     );
+}
+
+const LEFTOVERS: [&str; 2] = [
+    ".firekeeper-restore-123-0.tmp",
+    "sub/.firekeeper-rollback-456-1.tmp",
+];
+
+#[tokio::test]
+async fn leftovers_from_an_interrupted_restore_are_never_synced_and_get_cleaned_up() {
+    let env = Env::new();
+    env.set_files(STATE_A);
+    let version = env.commit_current(None).await;
+    // A restore was killed: its temporary files are still there.
+    for name in LEFTOVERS {
+        let path = env.saves().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "half-written").unwrap();
+    }
+
+    // Scans (so backups) skip them and report them.
+    let report = scan(&env.spec, &env.ctx, &ScanOptions::default()).unwrap();
+    assert_eq!(report.snapshot.files.len(), 2);
+    let skipped: Vec<_> = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason == SkipReason::FirekeeperTemp)
+        .collect();
+    assert_eq!(skipped.len(), 2);
+
+    // The next restore lists them (a dry run leaves them) and removes them.
+    let plan = plan_restore(&version, &env.spec, &env.ctx, &env.options()).unwrap();
+    assert_eq!(plan.leftovers.len(), 2);
+    assert!(!plan.is_noop());
+    assert!(env.saves().join(LEFTOVERS[0]).exists());
+    let done = restore(&plan, &env.storage, &env.recovery).await.unwrap();
+    assert_eq!(done.leftovers_removed, 2);
+    assert!(temp_files(&env.home).is_empty());
+    assert_eq!(env.files(), map(STATE_A));
+}
+
+#[test]
+fn a_version_cannot_write_a_firekeeper_temp_file() {
+    let env = Env::new();
+    let v = crafted(&env, "<home>/saves", ".firekeeper-restore-1-0.tmp");
+    assert!(matches!(
+        problems(plan_restore(&v, &env.spec, &env.ctx, &env.options()))[0],
+        Problem::OutsideSaveSpec { .. }
+    ));
+}
+
+/// Restores STATE_A over STATE_B and returns the recovery folder.
+async fn restored(env: &Env) -> PathBuf {
+    env.set_files(STATE_A);
+    let version = env.commit_current(None).await;
+    env.set_files(STATE_B);
+    let plan = plan_restore(&version, &env.spec, &env.ctx, &env.options()).unwrap();
+    restore(&plan, &env.storage, &env.recovery)
+        .await
+        .unwrap()
+        .recovery
+        .unwrap()
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let dest = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_dir(&path, &dest);
+        } else {
+            fs::copy(&path, &dest).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn undo_only_accepts_recovery_folders_inside_the_root() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    let elsewhere = env.home.join("elsewhere");
+    copy_dir(&recovery, &elsewhere);
+
+    let err = undo_restore(&elsewhere, &env.recovery, &UndoOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, RestoreError::OutsideRecoveryRoot { .. }),
+        "got {err:?}"
+    );
+    assert_eq!(env.files(), map(STATE_A));
+
+    let forced = UndoOptions {
+        allow_outside_root: true,
+        ..UndoOptions::default()
+    };
+    undo_restore(&elsewhere, &env.recovery, &forced)
+        .await
+        .unwrap();
+    assert_eq!(env.files(), map(STATE_B));
+}
+
+#[tokio::test]
+async fn undo_refuses_an_edited_recovery_file() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    let manifest_path = recovery.join("recovery.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    let outside = env.home.join(".bashrc");
+    manifest["entries"][0]["target"] = serde_json::json!(outside);
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+    let found = problems(undo_restore(&recovery, &env.recovery, &UndoOptions::default()).await);
+    assert_eq!(
+        found,
+        [Problem::OutsideRecordedRoot {
+            target: outside.clone()
+        }]
+    );
+    assert!(!outside.exists());
+    assert_eq!(env.files(), map(STATE_A));
+}
+
+#[tokio::test]
+async fn undo_checks_the_current_save_spec() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    let mut moved = env.spec.clone();
+    moved.paths = vec![PathTemplate::new("<home>/other-saves")];
+
+    let checked = UndoOptions {
+        spec: Some((&moved, &env.ctx)),
+        ..UndoOptions::default()
+    };
+    let found = problems(undo_restore(&recovery, &env.recovery, &checked).await);
+    assert!(
+        found
+            .iter()
+            .all(|p| matches!(p, Problem::OutsideSaveSpec { .. }))
+    );
+    assert_eq!(env.files(), map(STATE_A));
+
+    // A changed spec can be overridden on purpose.
+    let forced = UndoOptions {
+        allow_uncovered: true,
+        ..checked
+    };
+    undo_restore(&recovery, &env.recovery, &forced)
+        .await
+        .unwrap();
+    assert_eq!(env.files(), map(STATE_B));
+}
+
+#[tokio::test]
+async fn undo_passes_the_spec_check_with_the_unchanged_spec() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    let checked = UndoOptions {
+        spec: Some((&env.spec, &env.ctx)),
+        ..UndoOptions::default()
+    };
+    undo_restore(&recovery, &env.recovery, &checked)
+        .await
+        .unwrap();
+    assert_eq!(env.files(), map(STATE_B));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn undo_refuses_to_write_through_a_symlink() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    // The undo would remove sub/b.sav (the restore created it). Someone
+    // replaces sub/ with a link to a folder outside the save folder.
+    let outside = env.home.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("b.sav"), "not a save, keep me").unwrap();
+    fs::remove_dir_all(env.saves().join("sub")).unwrap();
+    std::os::unix::fs::symlink(&outside, env.saves().join("sub")).unwrap();
+
+    let found = problems(undo_restore(&recovery, &env.recovery, &UndoOptions::default()).await);
+    assert_eq!(
+        found,
+        [Problem::Symlink {
+            path: env.saves().join("sub")
+        }]
+    );
+    assert_eq!(
+        read_to_string(&outside.join("b.sav")),
+        "not a save, keep me"
+    );
+}
+
+fn read_to_string(path: &Path) -> String {
+    fs::read_to_string(path).unwrap()
 }

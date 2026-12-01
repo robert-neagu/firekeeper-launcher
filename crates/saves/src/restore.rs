@@ -32,7 +32,9 @@ use tokio::fs;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::filter::SaveFilter;
-use crate::snapshot::{ScanOptions, SnapshotError, covers, hash_file, scan};
+use crate::snapshot::{
+    ScanOptions, SkipReason, SnapshotError, covers, hash_file, is_firekeeper_temp, scan,
+};
 
 const RECOVERY_FILE: &str = "recovery.json";
 const CHUNK: usize = 64 * 1024;
@@ -85,6 +87,12 @@ pub enum Problem {
     Symlink {
         /// The symlink.
         path: PathBuf,
+    },
+    /// A recovery entry's target is not inside the folder it was recorded
+    /// with (the recovery folder was edited).
+    OutsideRecordedRoot {
+        /// The target.
+        target: PathBuf,
     },
     /// A folder exists where a file would be written.
     NotAFile {
@@ -151,6 +159,14 @@ pub enum RestoreError {
         /// The recovery folder holding the original files.
         recovery: PathBuf,
     },
+    /// The recovery folder is not inside the recovery root.
+    #[error("{} is not inside the recovery folder {}", path.display(), root.display())]
+    OutsideRecoveryRoot {
+        /// The recovery folder given.
+        path: PathBuf,
+        /// The recovery root.
+        root: PathBuf,
+    },
     /// A recovery folder is missing or unreadable.
     #[error("invalid recovery folder {}: {reason}", path.display())]
     BadRecovery {
@@ -186,6 +202,8 @@ pub struct PlannedFile {
     pub entry: FileEntry,
     /// Where it goes on this device.
     pub target: PathBuf,
+    /// The resolved root folder it goes under (its `entry.root` here).
+    pub root: PathBuf,
     /// What will happen.
     pub action: FileAction,
 }
@@ -201,12 +219,19 @@ pub struct RestorePlan {
     pub files: Vec<PlannedFile>,
     /// Local files the version does not contain, to be removed.
     pub removals: Vec<PathBuf>,
+    /// The root folder of each removal, parallel to `removals`.
+    removal_roots: Vec<PathBuf>,
+    /// Temporary files left by an interrupted restore or undo, to be deleted
+    /// first. They are Firekeeper's own copies, so they are not kept.
+    pub leftovers: Vec<PathBuf>,
 }
 
 impl RestorePlan {
     /// Whether running the plan would change nothing.
     pub fn is_noop(&self) -> bool {
-        self.removals.is_empty() && self.files.iter().all(|f| f.action == FileAction::Unchanged)
+        self.removals.is_empty()
+            && self.leftovers.is_empty()
+            && self.files.iter().all(|f| f.action == FileAction::Unchanged)
     }
 }
 
@@ -291,6 +316,7 @@ pub fn plan_restore(
         files.push(PlannedFile {
             entry: entry.clone(),
             target,
+            root: root_dir,
             action,
         });
     }
@@ -299,15 +325,23 @@ pub fn plan_restore(
         return Err(RestoreError::NeedsUser(problems));
     }
 
+    let current = scan(spec, ctx, &ScanOptions::default())?;
+    let leftovers = current
+        .skipped
+        .iter()
+        .filter(|s| s.reason == SkipReason::FirekeeperTemp)
+        .filter_map(|s| s.path.clone())
+        .collect();
     let mut removals = Vec::new();
+    let mut removal_roots = Vec::new();
     if options.remove_extra_files {
         let wanted: HashSet<String> = files.iter().map(|f| key(&f.target)).collect();
-        let current = scan(spec, ctx, &ScanOptions::default())?;
-        removals = current
-            .disk_paths
-            .into_iter()
-            .filter(|p| !wanted.contains(&key(p)))
-            .collect();
+        for (path, root) in current.disk_paths.into_iter().zip(current.root_dirs) {
+            if !wanted.contains(&key(&path)) {
+                removals.push(path);
+                removal_roots.push(root);
+            }
+        }
     }
 
     Ok(RestorePlan {
@@ -315,6 +349,8 @@ pub fn plan_restore(
         version: version.id,
         files,
         removals,
+        removal_roots,
+        leftovers,
     })
 }
 
@@ -375,6 +411,8 @@ enum Source {
 #[derive(Debug, Clone)]
 struct Op {
     target: PathBuf,
+    /// The save folder `target` belongs to; recorded for undo's checks.
+    root: PathBuf,
     source: Option<Source>,
 }
 
@@ -390,6 +428,8 @@ struct RecoveryManifest {
 struct RecoveryEntry {
     /// The file that was changed.
     target: PathBuf,
+    /// The save folder it belongs to. Undo only writes inside it.
+    root: PathBuf,
     /// Its previous contents, as a file name in `files/`; `None` if it did
     /// not exist.
     backup: Option<String>,
@@ -405,6 +445,8 @@ pub struct RestoreReport {
     pub written: usize,
     /// Files removed.
     pub removed: usize,
+    /// Leftover temporary files deleted.
+    pub leftovers_removed: usize,
 }
 
 /// Carries out a plan from [`plan_restore`].
@@ -422,18 +464,42 @@ pub async fn restore(
         .filter(|f| f.action != FileAction::Unchanged)
         .map(|f| Op {
             target: f.target.clone(),
+            root: f.root.clone(),
             source: Some(Source::Blob {
                 hash: f.entry.hash,
                 size: f.entry.size,
             }),
         })
         .collect();
-    ops.extend(plan.removals.iter().map(|target| Op {
-        target: target.clone(),
-        source: None,
-    }));
+    ops.extend(
+        plan.removals
+            .iter()
+            .zip(&plan.removal_roots)
+            .map(|(target, root)| Op {
+                target: target.clone(),
+                root: root.clone(),
+                source: None,
+            }),
+    );
+    let mut leftovers_removed = 0;
+    for leftover in &plan.leftovers {
+        let is_temp = leftover
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_firekeeper_temp);
+        if !is_temp {
+            continue;
+        }
+        match fs::remove_file(leftover).await {
+            Ok(()) => leftovers_removed += 1,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(io_err(leftover)(err)),
+        }
+    }
     let reason = format!("restore of version {}", plan.version);
-    run(plan.game, &reason, &ops, Some(storage), recovery_root).await
+    let mut report = run(plan.game, &reason, &ops, Some(storage), recovery_root).await?;
+    report.leftovers_removed = leftovers_removed;
+    Ok(report)
 }
 
 /// What a recovery folder holds, for showing an undo before running it.
@@ -476,23 +542,74 @@ async fn load_recovery(recovery_dir: &Path) -> Result<RecoveryManifest, RestoreE
     serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))
 }
 
+/// Checks for [`undo_restore`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UndoOptions<'a> {
+    /// The game's current save spec and placeholder values. When given,
+    /// every file the undo would write or remove must be covered by it.
+    pub spec: Option<(&'a SaveSpec, &'a PathContext)>,
+    /// Allow a recovery folder outside the recovery root.
+    pub allow_outside_root: bool,
+    /// Allow targets the current save spec does not cover (for example after
+    /// the spec changed since the restore).
+    pub allow_uncovered: bool,
+}
+
 /// Puts back the files saved in `recovery_dir` by an earlier restore.
+///
+/// Refuses, writing nothing, if `recovery_dir` is not inside
+/// `recovery_root`, if an entry's target is not inside the save folder it
+/// was recorded with, if a symlink lies between that folder and the target,
+/// or (with [`UndoOptions::spec`]) if the current save spec does not cover a
+/// target. The first and last can be overridden in `options`.
 ///
 /// The current files are first saved into a new recovery folder under
 /// `recovery_root`, so the undo can be undone too.
 pub async fn undo_restore(
     recovery_dir: &Path,
     recovery_root: &Path,
+    options: &UndoOptions<'_>,
 ) -> Result<RestoreReport, RestoreError> {
     let bad = |reason: String| RestoreError::BadRecovery {
         path: recovery_dir.to_path_buf(),
         reason,
     };
+    if !options.allow_outside_root && !is_inside(recovery_dir, recovery_root) {
+        return Err(RestoreError::OutsideRecoveryRoot {
+            path: recovery_dir.to_path_buf(),
+            root: recovery_root.to_path_buf(),
+        });
+    }
     let manifest = load_recovery(recovery_dir).await?;
+    let filter = match options.spec {
+        Some((spec, _)) => {
+            Some(SaveFilter::new(&spec.include, &spec.exclude).map_err(SnapshotError::from)?)
+        }
+        None => None,
+    };
+    let mut problems = Vec::new();
     let mut ops = Vec::new();
     for entry in manifest.entries {
-        if !entry.target.is_absolute() {
+        if !entry.target.is_absolute() || !entry.root.is_absolute() {
             return Err(bad(format!("{} is not absolute", entry.target.display())));
+        }
+        if entry.target == entry.root || !entry.target.starts_with(&entry.root) {
+            problems.push(Problem::OutsideRecordedRoot {
+                target: entry.target,
+            });
+            continue;
+        }
+        if let Some(link) = symlink_between(&entry.root, &entry.target) {
+            problems.push(Problem::Symlink { path: link });
+            continue;
+        }
+        if let (Some((spec, ctx)), Some(filter)) = (options.spec, &filter) {
+            if !options.allow_uncovered && !covers(spec, filter, ctx, &entry.target) {
+                problems.push(Problem::OutsideSaveSpec {
+                    target: entry.target,
+                });
+                continue;
+            }
         }
         let source = match entry.backup {
             Some(name) if is_plain_file_name(&name) => {
@@ -503,11 +620,24 @@ pub async fn undo_restore(
         };
         ops.push(Op {
             target: entry.target,
+            root: entry.root,
             source,
         });
     }
+    if !problems.is_empty() {
+        return Err(RestoreError::NeedsUser(problems));
+    }
     let reason = format!("undo of {}", recovery_dir.display());
     run(manifest.game, &reason, &ops, None, recovery_root).await
+}
+
+/// Whether `path` is inside `root`, comparing real paths (symlinks
+/// resolved). False if either cannot be resolved.
+fn is_inside(path: &Path, root: &Path) -> bool {
+    match (std::fs::canonicalize(path), std::fs::canonicalize(root)) {
+        (Ok(path), Ok(root)) => path != root && path.starts_with(root),
+        _ => false,
+    }
 }
 
 fn is_plain_file_name(name: &str) -> bool {
@@ -527,6 +657,7 @@ async fn run(
             recovery: None,
             written: 0,
             removed: 0,
+            leftovers_removed: 0,
         });
     }
 
@@ -592,6 +723,7 @@ async fn run(
         recovery: Some(recovery.dir),
         written: ops.iter().filter(|op| op.source.is_some()).count(),
         removed: ops.iter().filter(|op| op.source.is_none()).count(),
+        leftovers_removed: 0,
     })
 }
 
@@ -751,12 +883,14 @@ async fn save_recovery(
                     .map_err(io_err(&op.target))?;
                 entries.push(RecoveryEntry {
                     target: op.target.clone(),
+                    root: op.root.clone(),
                     backup: Some(name),
                 });
                 backups.push(Some(backup));
             } else {
                 entries.push(RecoveryEntry {
                     target: op.target.clone(),
+                    root: op.root.clone(),
                     backup: None,
                 });
                 backups.push(None);
@@ -798,7 +932,10 @@ async fn roll_back(
     for (i, op) in applied.iter().enumerate().rev() {
         let result = match backups.get(i).cloned().flatten() {
             Some(backup) => {
-                let temp = op.target.with_extension("firekeeper-rollback.tmp");
+                let temp = op.target.with_file_name(format!(
+                    ".firekeeper-rollback-{}-{i}.tmp",
+                    Timestamp::now().unix_nanos()
+                ));
                 match fs::copy(&backup, &temp).await {
                     Ok(_) => fs::rename(&temp, &op.target).await,
                     Err(err) => Err(err),
