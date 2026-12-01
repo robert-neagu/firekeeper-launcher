@@ -402,7 +402,8 @@ async fn put_blob(router: &Router, token: &str, bytes: &'static [u8], claimed: H
 #[tokio::test]
 async fn saves_round_trip_through_the_api() {
     let s = server(false).await;
-    let (_, _, device) = ready(&s).await;
+    let (_, device_id, device) = ready(&s).await;
+    let device_id: DeviceId = device_id.parse().unwrap();
     let r = &s.router;
     let t = Some(device.as_str());
     let game = GameId::generate();
@@ -462,6 +463,16 @@ async fn saves_round_trip_through_the_api() {
     );
 
     // Reading.
+    // The server records the authenticated device, not the one the client
+    // claimed (the versions above were built with random device IDs).
+    let first = SaveVersion {
+        device: device_id,
+        ..first
+    };
+    let second = SaveVersion {
+        device: device_id,
+        ..second
+    };
     let head: SaveVersion =
         serde_json::from_slice(&get(r, &format!("/api/v1/games/{game}/head"), t).await.body)
             .unwrap();

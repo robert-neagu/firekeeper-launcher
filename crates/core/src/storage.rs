@@ -59,6 +59,10 @@ pub trait StorageBackend: Send + Sync {
     /// is missing, returns [`crate::Error::MissingBlobs`] listing them and
     /// commits nothing. A parent that is not the head is a conflict; a parent
     /// when the game has no versions is [`crate::Error::InvalidData`].
+    ///
+    /// A backend that authenticates devices may store the device it
+    /// authenticated instead of `version.device`. Every other field is stored
+    /// exactly as given.
     async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome>;
 
     /// Pins or unpins a version. Pinned versions are never deleted.

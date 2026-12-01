@@ -91,6 +91,23 @@ async fn version_ids(backend: &dyn StorageBackend, game: GameId) -> Vec<VersionI
         .collect()
 }
 
+/// Asserts two versions are equal except for `device`, which a backend may
+/// set to the device it authenticated (see [`StorageBackend::commit`]).
+fn assert_same(got: Option<&SaveVersion>, want: Option<&SaveVersion>) {
+    let strip = |v: Option<&SaveVersion>| {
+        v.map(|v| SaveVersion {
+            device: DeviceId::from_uuid(uuid_nil()),
+            ..v.clone()
+        })
+    };
+    assert_eq!(strip(got), strip(want));
+}
+
+/// The all-zero UUID, used to blank out device IDs before comparing.
+fn uuid_nil() -> uuid::Uuid {
+    uuid::Uuid::nil()
+}
+
 /// A game with no versions has no head and an empty history.
 pub async fn empty_game_has_no_history(backend: &dyn StorageBackend) {
     let game = GameId::generate();
@@ -170,7 +187,7 @@ pub async fn commits_build_a_history(backend: &dyn StorageBackend) {
     let game = GameId::generate();
     let versions = chain(backend, game, 3).await;
     let head = backend.head(game).await.unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(head.as_ref(), versions.last());
+    assert_same(head.as_ref(), versions.last());
     let newest_first: Vec<_> = versions.iter().rev().map(|v| v.id).collect();
     assert_eq!(version_ids(backend, game).await, newest_first);
 }
@@ -183,7 +200,10 @@ pub async fn versions_round_trip(backend: &dyn StorageBackend) {
         .list_versions(game)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(listed, versions);
+    assert_eq!(listed.len(), versions.len());
+    for (got, want) in listed.iter().zip(&versions) {
+        assert_same(Some(got), Some(want));
+    }
 }
 
 /// A commit whose blobs are not all uploaded fails with `MissingBlobs`
@@ -215,14 +235,20 @@ pub async fn stale_parent_is_a_conflict(backend: &dyn StorageBackend) {
         .commit(stale)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(outcome, CommitOutcome::Conflict { head: head.clone() });
+    match outcome {
+        CommitOutcome::Conflict { head: got } => assert_same(Some(&got), Some(head)),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
 
     let no_parent = version(game, None, vec![]);
     let outcome = backend
         .commit(no_parent)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(outcome, CommitOutcome::Conflict { head: head.clone() });
+    match outcome {
+        CommitOutcome::Conflict { head: got } => assert_same(Some(&got), Some(head)),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
 
     assert_eq!(
         backend.head(game).await.ok().flatten().map(|v| v.id),

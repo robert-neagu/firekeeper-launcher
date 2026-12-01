@@ -356,6 +356,7 @@ The server is one Rust binary (axum, SQLite via sqlx) shipped as a Docker image 
 - Pairing: one 6-digit code at a time, valid 10 minutes; 5 wrong attempts cancel it. A paired device gets a token `<device-id>.<secret>`; only an Argon2id hash of the secret is stored. Verified tokens are cached in memory (by BLAKE3 of the token) and the cache entry is dropped on revoke.
 - Setup, login and pairing require `X-Forwarded-Proto: https` from the reverse proxy unless the server runs with `--insecure-local`.
 - Extra endpoints beyond the table: `POST /api/v1/owner/login`, `DELETE /api/v1/games/{id}/versions/{v}` (same rules as `delete_version`). A commit with absent blobs returns `422` with `missing`.
+- A commit's `device` is set by the server to the authenticated device; the client's claim is ignored. The `StorageBackend` contract allows this, and the conformance suite compares versions without `device`.
 - Blobs are stored uncompressed for now (zstd is still planned).
 
 **Storage layout.**

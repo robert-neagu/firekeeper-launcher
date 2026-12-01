@@ -311,9 +311,11 @@ async fn commit(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(game): Path<String>,
-    Json(version): Json<SaveVersion>,
+    Json(mut version): Json<SaveVersion>,
 ) -> ApiResult<Response> {
     let device = require_device(&state, &headers).await?;
+    // Record who really uploaded it; never trust the client's claim.
+    version.device = device;
     let game: GameId = parse(&game, "game id")?;
     if version.game != game {
         return Err(ApiError::new(
