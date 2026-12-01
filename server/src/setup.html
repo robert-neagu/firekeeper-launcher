@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firekeeper server setup</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 28rem; margin: 4rem auto; padding: 0 1rem; }
+  label, input, button { display: block; width: 100%; box-sizing: border-box; }
+  input { margin: .25rem 0 1rem; padding: .5rem; font: inherit; }
+  button { padding: .6rem; font: inherit; cursor: pointer; }
+  #result { margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Set up your Firekeeper server</h1>
+<p>Choose the owner password. You will use it to pair devices. This page works once.</p>
+<form id="form">
+  <label for="password">Owner password (at least 12 characters)</label>
+  <input id="password" type="password" minlength="12" required autocomplete="new-password">
+  <label for="confirm">Repeat the password</label>
+  <input id="confirm" type="password" minlength="12" required autocomplete="new-password">
+  <button type="submit">Set password</button>
+</form>
+<p id="result" role="status"></p>
+<script>
+  const token = new URLSearchParams(location.search).get("token") || "";
+  const result = document.getElementById("result");
+  document.getElementById("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = document.getElementById("password").value;
+    if (password !== document.getElementById("confirm").value) {
+      result.textContent = "The passwords do not match.";
+      return;
+    }
+    const response = await fetch("/api/v1/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, password }),
+    });
+    if (response.ok) {
+      result.textContent = "Done. The owner password is set; this setup link no longer works.";
+      document.getElementById("form").remove();
+    } else {
+      const body = await response.json().catch(() => ({}));
+      result.textContent = body.message || `Setup failed (${response.status}).`;
+    }
+  });
+</script>
+</body>
+</html>

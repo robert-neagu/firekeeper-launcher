@@ -7,3 +7,6 @@ claudesteps.md
 
 # Overnight session report (local only)
 REPORT.md
+
+# Default server data folder when running firekeeper-server locally
+/data

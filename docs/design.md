@@ -347,6 +347,17 @@ The server is one Rust binary (axum, SQLite via sqlx) shipped as a Docker image 
 
 **Auth.** On first run the server prints a one-time setup URL to its log. The owner opens it, sets a password, and from then on pairs devices from the web page. Each device gets its own random token, stored hashed (Argon2id) on the server and in the OS keychain on the device. Revoking a device invalidates only its token. Tables already carry a `user_id` column set to the single owner, so multi-user support later is a migration, not a redesign.
 
+**Implementation notes (M2 draft, not reviewed yet).**
+
+- One SQLite database (`firekeeper.db`, WAL mode, sqlx migrations in `server/migrations/`) holds the owner, devices, versions and heads. Versions are stored as their JSON with a per-game commit number. Every table has `user_id`, set to `owner` in v1.
+- The server's storage engine implements `StorageBackend` (`SqliteStorage`) and passes the same conformance suite as the local backend; the HTTP handlers only call the trait.
+- Setup: on first start a one-time setup token is logged as a `/setup?token=…` link. The page sets the owner password (12 characters or more, Argon2id). Restarting before setup prints a new token.
+- Owner login (`POST /api/v1/owner/login`) returns a session token valid for one hour, kept in memory only. After 10 failed logins, login is locked for 5 minutes.
+- Pairing: one 6-digit code at a time, valid 10 minutes; 5 wrong attempts cancel it. A paired device gets a token `<device-id>.<secret>`; only an Argon2id hash of the secret is stored. Verified tokens are cached in memory (by BLAKE3 of the token) and the cache entry is dropped on revoke.
+- Setup, login and pairing require `X-Forwarded-Proto: https` from the reverse proxy unless the server runs with `--insecure-local`.
+- Extra endpoints beyond the table: `POST /api/v1/owner/login`, `DELETE /api/v1/games/{id}/versions/{v}` (same rules as `delete_version`). A commit with absent blobs returns `422` with `missing`.
+- Blobs are stored uncompressed for now (zstd is still planned).
+
 **Storage layout.**
 
 ```
