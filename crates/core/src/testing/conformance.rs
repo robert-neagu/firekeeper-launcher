@@ -9,7 +9,9 @@
 //! ```
 //!
 //! `make` returns a fresh, empty backend and a guard kept alive for the test
-//! (for example its temporary folder; use `()` if none). The backend must
+//! (for example its temporary folder; use `()` if none). For a backend that
+//! is created asynchronously, write `storage_conformance!(async make)` with
+//! an `async fn make()`. The backend must
 //! use a zero grace period for unreferenced blobs. The calling crate needs
 //! `tokio` with the `macros` and `rt` features in its dev-dependencies.
 
@@ -360,8 +362,8 @@ pub async fn shared_blobs_survive_cleanup(backend: &dyn StorageBackend) {
 /// [module documentation](crate::testing::conformance).
 #[macro_export]
 macro_rules! storage_conformance {
-    ($make:path) => {
-        $crate::storage_conformance!(@tests $make;
+    (async $make:path) => {
+        $crate::storage_conformance!(@tests (async $make);
             empty_game_has_no_history,
             blobs_round_trip,
             large_blobs_round_trip,
@@ -380,7 +382,36 @@ macro_rules! storage_conformance {
             shared_blobs_survive_cleanup,
         );
     };
-    (@tests $make:path; $($check:ident),* $(,)?) => {
+    ($make:path) => {
+        $crate::storage_conformance!(@tests ($make);
+            empty_game_has_no_history,
+            blobs_round_trip,
+            large_blobs_round_trip,
+            put_blob_is_idempotent,
+            put_blob_rejects_a_hash_mismatch,
+            get_missing_blob_is_not_found,
+            commits_build_a_history,
+            versions_round_trip,
+            commit_requires_every_blob,
+            stale_parent_is_a_conflict,
+            first_commit_with_a_parent_is_invalid,
+            games_are_independent,
+            pinning_is_stored,
+            delete_version_follows_the_rules,
+            unreferenced_blobs_are_removed,
+            shared_blobs_survive_cleanup,
+        );
+    };
+    (@tests (async $make:path); $($check:ident),* $(,)?) => {
+        $(
+            #[tokio::test]
+            async fn $check() {
+                let (backend, _guard) = $make().await;
+                $crate::testing::conformance::$check(&backend).await;
+            }
+        )*
+    };
+    (@tests ($make:path); $($check:ident),* $(,)?) => {
         $(
             #[tokio::test]
             async fn $check() {
