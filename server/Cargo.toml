@@ -20,7 +20,7 @@ axum.workspace = true
 blake3.workspace = true
 clap.workspace = true
 firekeeper-core.workspace = true
-firekeeper-saves = { workspace = true, default-features = false }
+firekeeper-saves.workspace = true
 futures-util.workspace = true
 rand_core.workspace = true
 serde.workspace = true
