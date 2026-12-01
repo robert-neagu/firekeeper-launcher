@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) Server deployment: `server/Dockerfile`, `server/docker-compose.yml`, `firekeeper-server --healthcheck`, CI image build and smoke test, `schemas/openapi.yaml`, `docs/server.md` with Caddy, nginx, Cloudflare Tunnel and Tailscale examples.
 - (Draft) Server maintenance job: retention and blob cleanup on a schedule (`maintenance_interval_hours`, `blob_grace_minutes`, `[retention]` in the server config). `firekeeper-saves` has a default `manifest` feature.
 - (Draft) `firekeeper-storage-server`: `ServerStorage`, `pair`, `TokenStore` with keychain and memory stores. Server: `Options`/`open_with`, `POST /api/v1/blobs/cleanup`.
 - (Draft) The server stores the authenticated device on each commit. `StorageBackend::commit` may record the authenticated device instead of `version.device`; the conformance suite ignores `device` when comparing versions.
