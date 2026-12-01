@@ -190,6 +190,8 @@ Rules that keep modules independent:
 - No module reads another module's config. Each one gets its own config section, validated with a schema it publishes.
 - Every trait has a fake implementation in `core::testing`, so each crate's tests run without a network, a server or real games.
 - Fakes are behind the `testing` feature of `firekeeper-core`; crates enable it in their `[dev-dependencies]`.
+- Every storage backend runs the shared conformance suite (`firekeeper_core::testing::conformance`, one `storage_conformance!(make)` line per backend). It pins down the contract: history in commit order, conflicts on a stale or missing parent, `Error::MissingBlobs` listing what to upload when a commit references absent blobs, hash checks on upload, pin and delete rules, and blob cleanup.
+- The local-folder backend (`firekeeper-storage-local`) stores blobs at `blobs/ab/cd/<hash>` and versions at `games/<game>/versions/<n>-<id>.json` with a `head` file, writing through `tmp/` and renaming. It serialises writes within one process only; it is for development and single-PC use.
 - Storage backends never trust a client's hash: `put_blob` re-hashes the bytes and rejects a mismatch. `delete_version` refuses pinned versions and the current head, and leaves blobs to `remove_unreferenced_blobs`, which keeps recently uploaded blobs for a grace period. The fake storage follows the same rules, using BLAKE3 only when the `testing` feature is on.
 - All traits share one `core::Error` type. `BlobStream` is a boxed `tokio::io::AsyncRead`, so blobs never have to fit in memory. Async traits use `async-trait` so they can be stored as `Arc<dyn Trait>` in the `Registry`.
 - The `Registry` keeps modules in registration order and rejects duplicate IDs. Save detection asks locators in that order.
@@ -204,21 +206,43 @@ When a game is added, Firekeeper asks each `SaveLocator` in order and takes the 
 1. **Emulator profile.** If the game is emulated, the emulator's profile maps that game to its own save files.
 2. **Catalog hint.** Catalog entries can declare save paths, which matters most for recomps and ports the manifest doesn't know.
 3. **Manifest.** Match the title against the Ludusavi manifest. It is downloaded at runtime from its upstream URL, never committed to the repo, refreshed weekly and cached offline. Fuzzy matches are shown for confirmation, never applied silently.
+   - Only exact matches are detected automatically: equal after ignoring case, punctuation and ™/®/©, or through a manifest alias. Anything else returns ranked candidates (Jaro-Winkler ≥ 0.88, top 5) for the user to pick. Two entries that look identical once normalised are also returned as candidates.
+   - Translation: Ludusavi's `<base>` becomes `<root>`; `<storeUserId>`, `<osUserName>`, `<storeGameId>` and `<game>` become `*`; paths under Ludusavi's `<root>` (a store's library, such as Steam Cloud `userdata`) are skipped. Only `save`-tagged or untagged entries are kept, and macOS-only entries are dropped. Other `when` conditions are ignored.
+   - The cache (`manifest.yaml` plus ETag and fetch time) is only replaced by a download that parses, and files are swapped by rename.
 4. **Manual.** The user picks one or more folders or files, with optional include and exclude globs.
+   - Picked paths are stored as templates via `PathTemplate::from_path` (deepest placeholder wins), so they work on other devices. Paths inside another picked folder, and duplicates, are dropped.
+   - Templates are glob patterns, so glob characters in real names are escaped (`Saves [old]` becomes `Saves [[]old[]]`).
+   - Include and exclude patterns are matched against a file's path relative to its save folder: a pattern without `/` matches the file name at any depth, one with `/` is anchored; `*` never crosses `/`, `**` does; matching is case-sensitive; exclude wins.
 
 Before the first sync, Firekeeper shows a preview of the files it found and their total size. If a spec matches more than 500 MB, it warns, because that usually means it caught game data instead of saves.
 
+**Snapshots.** Scanning a spec splits each path template into a glob-free base and an optional pattern. A folder brings every file under it; a single file is stored under its parent folder; a pattern is matched one segment per folder level (`**` searches every level), and a matching folder brings its whole subtree. Every `FileEntry.root` is therefore a folder template, and restore writes to `resolve(root)/path`. Files are hashed with BLAKE3; two snapshots are diffed by `(root, path)` and hash, so a new mtime alone is not a change. Symlinks inside save folders are skipped and reported, never followed. A file that cannot be read, or whose name cannot be stored safely (not UTF-8, or containing a backslash), stops the scan with an error naming it, so a snapshot never silently lacks a file. Specs over 500 MiB are flagged.
+
 **Path templates.** Specs use placeholders resolved per device, so one spec works everywhere:
 
-| Placeholder | Windows | Linux native | Linux via Proton/Wine |
+| Placeholder | Windows | Linux native | Linux via Proton/Wine (`drive_c` of the prefix) |
 | --- | --- | --- | --- |
-| `<home>` | `%USERPROFILE%` | `$HOME` | prefix `drive_c/users/steamuser` |
-| `<winDocuments>` | `%USERPROFILE%\Documents` | not used | prefix `.../Documents` |
-| `<winAppData>` | `%APPDATA%` | not used | prefix `.../AppData/Roaming` |
-| `<xdgData>` | not used | `$XDG_DATA_HOME` | not used |
 | `<root>` | install folder | install folder | install folder |
+| `<home>` | user profile | `$HOME` | `users/<user>` |
+| `<winDocuments>` | Documents known folder (follows OneDrive or moved folders) | not used | `users/<user>/Documents` |
+| `<winAppData>` | `AppData\Roaming` | not used | `users/<user>/AppData/Roaming` |
+| `<winLocalAppData>` | `AppData\Local` | not used | `users/<user>/AppData/Local` |
+| `<winLocalAppDataLow>` | `AppData\LocalLow` | not used | `users/<user>/AppData/LocalLow` |
+| `<winPublic>` | `C:\Users\Public` | not used | `users/Public` |
+| `<winProgramData>` | `C:\ProgramData` | not used | `ProgramData` |
+| `<winDir>` | `C:\Windows` | not used | `windows` |
+| `<xdgData>` | not used | `$XDG_DATA_HOME` (`~/.local/share`) | not used |
+| `<xdgConfig>` | not used | `$XDG_CONFIG_HOME` (`~/.config`) | not used |
 
-The Proton and Wine prefix comes from the game's `LaunchSpec`, so a Windows save restores into the right prefix on a Steam Deck.
+The Proton and Wine prefix comes from the game's `LaunchSpec`, so a Windows save restores into the right prefix on a Steam Deck. Under Proton, `drive_c` is `<compatdata>/pfx/drive_c` and `<user>` is `steamuser`; under Wine, `drive_c` is `$WINEPREFIX/drive_c` and `<user>` is the login name.
+
+Rules (implemented in `firekeeper-core`, `PathTemplate::resolve` and `PathTemplate::from_path`):
+
+- Names match the Ludusavi manifest where it has the same placeholder. Ludusavi's `<base>` (the install folder) maps to our `<root>`; the manifest locator translates it.
+- A placeholder may only be the first segment. Other segments are literal (glob characters are kept) and may not be empty, `.` or `..`, or contain a backslash.
+- A template whose placeholder has no value on a device (for example `<xdgData>` on Windows) does not apply there and is skipped, not an error for the game.
+- A template may also be an absolute path (`/opt/game` or `D:/Games`). These only resolve on their own OS and are used only when no placeholder matches.
+- `from_path` turns a folder the user picked into a template, using the placeholder with the deepest match (`<root>` wins ties).
 
 **Emulator profiles.** v1 ships profiles for RetroArch, Dolphin, PCSX2, PPSSPP, DuckStation and Ryujinx-family Switch emulators. Each profile knows where that emulator keeps saves and how to split them per game (by ROM filename, game ID or title ID). Save states are opt-in, because they are large and often tied to an emulator version. Any emulator without a profile falls back to syncing its whole save folder as one entry. Profiles are data files (TOML) in `profiles/`, so adding one is a pull request with no Rust code.
 
@@ -333,6 +357,10 @@ Retention keeps the last 20 versions per game plus one per day for 30 days, and 
 
 - Downloads come only from the host named in a catalog entry over HTTPS. Archives are unpacked with path-traversal checks, and nothing runs until the user presses Play.
 - A save restore never writes outside the resolved save paths. Before overwriting local files, Firekeeper snapshots them into a local recovery folder, so a bad restore can always be undone offline.
+- Restore runs as plan, stage, recover, apply. The plan (also the dry run) refuses, and asks the user, if any file would land outside the game's current save spec (including its include and exclude patterns), pass through a symlink, come from a path that does not exist on this device, or break Windows naming rules (reserved names, trailing dots or spaces, forbidden characters, names that differ only by case; checked on Windows and for Proton or Wine prefixes). Blobs are downloaded next to their targets and hash-checked before anything changes. Every file about to be overwritten or removed is copied to a recovery folder with a `recovery.json`. If applying fails partway, the applied changes are put back from it. Undo goes through the same steps, so an undo can be undone.
+- Restore's temporary files are always named `.firekeeper-*.tmp` and sit next to the files they replace. Scans never include them (and a version can never write one), so a restore killed midway cannot sync its half-written files; the next restore of that game deletes any it finds.
+- Undo only accepts recovery folders inside the recovery root, unless overridden. Each recovery entry records the save folder it belongs to, and undo refuses to write outside it or through a symlink below it. With the game's current save spec, undo also refuses targets the spec no longer covers, unless overridden (for example after the spec changed on purpose).
+- By default a restore also removes local files the version does not contain (after copying them to recovery), so the folder matches the version exactly and the next sync does not see false local changes. This can be turned off.
 - Device tokens live in the OS keychain (Secret Service on Linux, Credential Manager on Windows), never in plain config files.
 - The server refuses non-HTTPS origins for pairing unless started with `--insecure-local`, which is meant for LAN testing.
 - Optional end-to-end encryption (post-v1): blobs encrypted on the device with a key derived from a passphrase, so the server only stores ciphertext.

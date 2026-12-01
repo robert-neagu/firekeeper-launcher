@@ -8,8 +8,8 @@ use crate::{Game, Install, Result, SaveSpec};
 /// Values for path-template placeholders on one device, such as
 /// `home` → `/home/deck`.
 ///
-/// Placeholder names are stored without angle brackets. Building a context
-/// for the current device is done by the path-template resolver (step 1.1).
+/// Placeholder names are stored without angle brackets. Use
+/// [`PathContext::for_game`] to build the context for a game on this device.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PathContext {
     values: BTreeMap<String, PathBuf>,

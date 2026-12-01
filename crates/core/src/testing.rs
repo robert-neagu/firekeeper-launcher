@@ -3,6 +3,8 @@
 //! Enabled by the `testing` feature. Other crates add `firekeeper-core` with
 //! `features = ["testing"]` to their `[dev-dependencies]`.
 
+pub mod conformance;
+
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -120,15 +122,16 @@ impl StorageBackend for FakeStorage {
 
     async fn commit(&self, version: SaveVersion) -> Result<CommitOutcome> {
         let mut state = lock(&self.state);
-        if let Some(file) = version
+        let mut missing: Vec<Hash> = version
             .manifest
             .iter()
-            .find(|f| !state.blobs.contains_key(&f.hash))
-        {
-            return Err(Error::InvalidData(format!(
-                "blob {} for {} was not uploaded",
-                file.hash, file.path
-            )));
+            .map(|f| f.hash)
+            .filter(|h| !state.blobs.contains_key(h))
+            .collect();
+        missing.sort();
+        missing.dedup();
+        if !missing.is_empty() {
+            return Err(Error::MissingBlobs(missing));
         }
         let history = state.versions.entry(version.game).or_default();
         match (history.last(), version.parent) {
@@ -190,8 +193,8 @@ impl StorageBackend for FakeStorage {
     }
 }
 
-/// A [`SaveLocator`] that returns a fixed spec and resolves templates of the
-/// form `<placeholder>/rest/of/path` from the [`PathContext`].
+/// A [`SaveLocator`] that returns a fixed spec and resolves it with the real
+/// path-template resolver.
 pub struct FakeLocator {
     id: &'static str,
     spec: Option<SaveSpec>,
@@ -216,21 +219,7 @@ impl SaveLocator for FakeLocator {
     fn resolve(&self, spec: &SaveSpec, ctx: &PathContext) -> Result<Vec<PathBuf>> {
         spec.paths
             .iter()
-            .map(|template| {
-                let text = template.as_str();
-                let (name, rest) = text
-                    .strip_prefix('<')
-                    .and_then(|t| t.split_once('>'))
-                    .ok_or_else(|| {
-                        Error::InvalidData(format!("{text:?} does not start with a placeholder"))
-                    })?;
-                let base = ctx
-                    .get(name)
-                    .ok_or_else(|| Error::NotFound(format!("placeholder <{name}>")))?;
-                let mut path = base.to_path_buf();
-                path.extend(rest.split('/').filter(|c| !c.is_empty()));
-                Ok(path)
-            })
+            .map(|template| Ok(template.resolve(ctx)?))
             .collect()
     }
 }

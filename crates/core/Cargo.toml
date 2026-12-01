@@ -12,6 +12,7 @@ authors.workspace = true
 async-trait.workspace = true
 # Only for the fakes, so they can check blob hashes like real backends.
 blake3 = { workspace = true, optional = true }
+dirs.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 time.workspace = true

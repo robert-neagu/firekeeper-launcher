@@ -9,6 +9,13 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- Restore leftovers: scans skip `.firekeeper-*.tmp` files (`SkipReason::FirekeeperTemp`) and the next restore deletes them (`RestorePlan.leftovers`). Undo checks: recovery folder inside the recovery root, targets inside their recorded save folder with no symlinks, and optionally covered by the current save spec (`UndoOptions`). `ScanReport.root_dirs`. `read_recovery`.
+- Restore: `plan_restore` (checks and dry run), `restore` (stage, recover, apply, roll back on failure) and `undo_restore`, with Windows naming checks and a spec coverage check (`snapshot::covers`).
+- `firekeeper-storage-local`: the local-folder storage backend. `Error::MissingBlobs`, returned by `commit` when blobs are absent. The storage conformance suite and `storage_conformance!` macro in `firekeeper_core::testing::conformance`; the fake storage passes it too.
+- Snapshots: `snapshot::scan` (glob expansion, BLAKE3 hashing, include/exclude, large-spec flag, symlinks skipped) and `snapshot::diff`. `FileEntry.root` is documented as always a folder.
+- Manual save locator: `spec_from_selection`, `ManualLocator`, and `SaveFilter` for include and exclude globs (`globset`). `PathTemplate::from_path` escapes glob characters.
+- `firekeeper-saves` crate with the Ludusavi manifest locator: parsing, exact and fuzzy lookup, translation to `SaveSpec`, and an ETag-aware download cache. `SaveSpec::resolve_paths` in core.
+- Path templates: `PathTemplate::resolve` and `from_path`, `Placeholder`, `DeviceDirs::detect` and `PathContext::for_game`, with Proton and Wine prefixes. New `Error::Template` kind.
 - Cargo workspace with the `firekeeper-core` crate.
 - Repository tooling: `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.editorconfig`, `.gitattributes`.
 - Design document in `docs/design.md`.

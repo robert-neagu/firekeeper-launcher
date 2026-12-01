@@ -202,10 +202,12 @@ impl fmt::Display for RelPath {
 /// One file in a save version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileEntry {
-    /// The save path from the [`SaveSpec`] this file was found under.
+    /// The folder this file was found under, as a template: a spec path, the
+    /// part of a spec path before its first glob, or the parent folder of a
+    /// spec path that names a single file. Always a folder.
     pub root: PathTemplate,
-    /// Path of the file relative to `root`. If `root` points at a single file
-    /// rather than a folder, this is that file's name.
+    /// Path of the file relative to `root`. Restore writes the file to
+    /// `resolve(root)/path`.
     pub path: RelPath,
     /// Size in bytes.
     pub size: u64,

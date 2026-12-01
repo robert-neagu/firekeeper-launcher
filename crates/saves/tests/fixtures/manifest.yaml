@@ -1,0 +1,78 @@
+# Hand-written test fixture in the Ludusavi manifest format.
+# Every game here is fictional. Do not copy real manifest data into fixtures.
+
+Ember Quest:
+  files:
+    "<base>/Saves/*.sav":
+      tags:
+        - save
+      when:
+        - os: windows
+    "<base>/Saves/options.ini":
+      tags:
+        - config
+    "<xdgData>/EmberQuest":
+      tags:
+        - save
+        - config
+      when:
+        - os: linux
+    "<winDocuments>/My Games/Ember Quest":
+      when:
+        - os: windows
+    "<home>/Library/Application Support/EmberQuest":
+      tags:
+        - save
+      when:
+        - os: mac
+    "<root>/userdata/<storeUserId>/999001/remote":
+      tags:
+        - save
+      when:
+        - store: steam
+  steam:
+    id: 999001
+
+Ember Quest II:
+  files:
+    "<winAppData>/Ember Studio/<storeUserId>/slot.dat":
+      tags:
+        - save
+
+EQ:
+  alias: Ember Quest
+
+"Lantern Keeper: Director's Cut":
+  files:
+    "<home>\\Saved Games\\Lantern Keeper":
+      tags:
+        - save
+  registry:
+    "HKEY_CURRENT_USER/Software/Lantern Studio/Lantern Keeper":
+      tags:
+        - save
+    "HKEY_CURRENT_USER/Software/Lantern Studio/Settings":
+      tags:
+        - config
+
+Only Settings:
+  files:
+    "<winAppData>/OnlySettings/settings.cfg":
+      tags:
+        - config
+
+No Saves Known:
+  steam:
+    id: 999002
+
+Twin A:
+  files:
+    "<home>/twin-a":
+      tags:
+        - save
+
+"Twin-A!":
+  files:
+    "<home>/twin-a-bang":
+      tags:
+        - save

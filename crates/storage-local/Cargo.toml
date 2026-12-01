@@ -1,0 +1,25 @@
+[package]
+name = "firekeeper-storage-local"
+description = "Local-folder storage backend for Firekeeper Launcher, for development and testing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+blake3.workspace = true
+firekeeper-core.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "sync"] }
+tracing.workspace = true
+
+[dev-dependencies]
+firekeeper-core = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

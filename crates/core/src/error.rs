@@ -14,12 +14,19 @@ pub enum Error {
     /// version or the current head.
     #[error("not allowed: {0}")]
     NotAllowed(String),
+    /// A commit refers to blobs the backend does not have. The client should
+    /// upload these and commit again.
+    #[error("{} blob(s) must be uploaded before this commit", .0.len())]
+    MissingBlobs(Vec<crate::Hash>),
     /// Input or stored data is malformed or inconsistent.
     #[error("invalid data: {0}")]
     InvalidData(String),
     /// A service the module depends on (a server, a host API) cannot be reached.
     #[error("unavailable: {0}")]
     Unavailable(String),
+    /// A path template could not be resolved.
+    #[error(transparent)]
+    Template(#[from] crate::TemplateError),
     /// A filesystem or I/O error.
     #[error(transparent)]
     Io(#[from] std::io::Error),

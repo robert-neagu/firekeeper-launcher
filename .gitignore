@@ -4,3 +4,6 @@ claudesteps.md
 
 # Rust build output
 /target
+
+# Overnight session report (local only)
+REPORT.md
