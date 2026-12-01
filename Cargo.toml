@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/saves", "crates/storage-local"]
+members = ["cli", "crates/core", "crates/saves", "crates/storage-local"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,11 @@ authors = ["Firekeeper Launcher contributors"]
 
 # Shared dependency versions. Crates opt in with `name.workspace = true`.
 [workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+toml = "1"
+firekeeper-saves = { path = "crates/saves", version = "0.1.0" }
+firekeeper-storage-local = { path = "crates/storage-local", version = "0.1.0" }
 globset = { version = "0.4", default-features = false }
 firekeeper-core = { path = "crates/core", version = "0.1.0" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "gzip"] }

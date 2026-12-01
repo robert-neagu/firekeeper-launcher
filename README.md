@@ -23,6 +23,21 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+## Command-line tool (early)
+
+The `firekeeper` CLI backs up and restores saves on one PC, using a local storage folder.
+
+```sh
+cargo run -p firekeeper-cli -- game add "My Game" --root /path/to/game
+cargo run -p firekeeper-cli -- saves detect "My Game"          # or: saves set "My Game" <folders>
+cargo run -p firekeeper-cli -- saves preview "My Game"
+cargo run -p firekeeper-cli -- backup "My Game"
+cargo run -p firekeeper-cli -- history "My Game"
+cargo run -p firekeeper-cli -- restore "My Game" [version] --dry-run
+```
+
+Every command that changes files has `--dry-run`. A restore copies the files it replaces to a recovery folder first; `firekeeper undo <folder>` puts them back. Set `FIREKEEPER_HOME` (or `--home`) to keep config, library and storage in one folder, for example to try it out.
+
 ## Credits
 
 - [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest): save location data, downloaded at runtime and never bundled.

@@ -9,6 +9,8 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- `restore` asks before replacing changes that were never backed up (`--yes` when not on a terminal); `undo --force` for recovery folders outside the recovery root or files outside the current save locations; `restore` removes leftovers of an interrupted restore.
+- The `firekeeper` CLI (`firekeeper-cli`): `game add|list|remove`, `saves detect|set|preview`, `backup`, `restore`, `undo`, `history`, `pin`, `unpin`, with `--dry-run` on every command that changes files. `config.toml` and `library.json`.
 - Restore leftovers: scans skip `.firekeeper-*.tmp` files (`SkipReason::FirekeeperTemp`) and the next restore deletes them (`RestorePlan.leftovers`). Undo checks: recovery folder inside the recovery root, targets inside their recorded save folder with no symlinks, and optionally covered by the current save spec (`UndoOptions`). `ScanReport.root_dirs`. `read_recovery`.
 - Restore: `plan_restore` (checks and dry run), `restore` (stage, recover, apply, roll back on failure) and `undo_restore`, with Windows naming checks and a spec coverage check (`snapshot::covers`).
 - `firekeeper-storage-local`: the local-folder storage backend. `Error::MissingBlobs`, returned by `commit` when blobs are absent. The storage conformance suite and `storage_conformance!` macro in `firekeeper_core::testing::conformance`; the fake storage passes it too.
