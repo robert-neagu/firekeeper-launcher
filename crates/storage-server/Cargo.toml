@@ -1,0 +1,32 @@
+[package]
+name = "firekeeper-storage-server"
+description = "Storage backend that talks to a Firekeeper server, plus device pairing and token storage."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+firekeeper-core.workspace = true
+futures-util.workspace = true
+keyring.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+firekeeper-core = { workspace = true, features = ["testing"] }
+firekeeper-server.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt"] }
+
+[lints]
+workspace = true
