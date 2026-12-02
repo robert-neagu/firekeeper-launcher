@@ -37,23 +37,21 @@ Open it and choose the owner password (at least 12 characters). Until you do, a 
 
 ## Pair a device
 
-Pairing will be a CLI command and an app screen. Until then, with `curl`:
+The owner starts pairing and gets a 6-digit code (valid for 10 minutes); the device uses it once. The app will have screens for both; for now the owner side is `curl` and the device side is the CLI:
 
 ```sh
 SERVER=https://saves.example.com
 
-# 1. Log in as the owner (the session lasts one hour).
+# 1. Owner: log in (the session lasts one hour) and start pairing.
 SESSION=$(curl -fsS -X POST "$SERVER/api/v1/owner/login" \
   -H 'content-type: application/json' -d '{"password":"your owner password"}' | jq -r .session)
-
-# 2. Start pairing: a 6-digit code, valid for 10 minutes.
 curl -fsS -X POST "$SERVER/api/v1/pair/start" -H "authorization: Bearer $SESSION"
 
-# 3. On the device: exchange the code for a device token (shown once).
-curl -fsS -X POST "$SERVER/api/v1/pair/complete" -H 'content-type: application/json' \
-  -d '{"code":"123456","name":"Steam Deck","os":"linux"}'
+# 2. On the device: pair with the code. The token goes into the OS keychain
+#    and config.toml is set to use the server (see docs/cli.md).
+firekeeper pair "$SERVER" 123456 --name "Steam Deck"
 
-# List and revoke devices.
+# Owner: list and revoke devices.
 curl -fsS "$SERVER/api/v1/devices" -H "authorization: Bearer $SESSION"
 curl -fsS -X DELETE "$SERVER/api/v1/devices/<device id>" -H "authorization: Bearer $SESSION"
 ```

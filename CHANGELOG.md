@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) CLI on the server backend: `[storage] backend = "server"` with `url`, `firekeeper pair <url> <code> [--name] [--dry-run]`, token in the OS keychain (`FIREKEEPER_TOKEN_FILE` for tests), "pair again" message when the server rejects the token. `TokenError::new`.
 - (Draft) Server deployment: `server/Dockerfile`, `server/docker-compose.yml`, `firekeeper-server --healthcheck`, CI image build and smoke test, `schemas/openapi.yaml`, `docs/server.md` with Caddy, nginx, Cloudflare Tunnel and Tailscale examples.
 - (Draft) Server maintenance job: retention and blob cleanup on a schedule (`maintenance_interval_hours`, `blob_grace_minutes`, `[retention]` in the server config). `firekeeper-saves` has a default `manifest` feature.
 - (Draft) `firekeeper-storage-server`: `ServerStorage`, `pair`, `TokenStore` with keychain and memory stores. Server: `Options`/`open_with`, `POST /api/v1/blobs/cleanup`.

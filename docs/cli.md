@@ -1,6 +1,6 @@
 # The `firekeeper` command-line tool
 
-`firekeeper` backs up and restores game saves on one PC, using a local storage folder. (Syncing through a Firekeeper server comes in a later version.)
+`firekeeper` backs up and restores game saves, either in a local storage folder or on your own Firekeeper server, which lets several PCs share a game's saves.
 
 Every command that changes files has `--dry-run`, and a restore always copies the files it replaces to a recovery folder first, so it can be undone.
 
@@ -10,6 +10,7 @@ Every command that changes files has `--dry-run`, and a restore always copies th
 - [Save locations](#save-locations): `saves detect`, `saves set`, `saves preview`
 - [Backing up and restoring](#backing-up-and-restoring): `backup`, `history`, `restore`, `undo`
 - [Keeping versions](#keeping-versions): `pin`, `unpin`, `prune`
+- [Using a Firekeeper server](#using-a-firekeeper-server): `pair`
 - [Files and settings](#files-and-settings)
 - [Two devices sharing one game](#two-devices-sharing-one-game)
 
@@ -231,6 +232,35 @@ Lantern Keeper: would delete 0 version(s) and 0 recovery folder(s)
 Dry run: nothing was deleted.
 ```
 
+## Using a Firekeeper server
+
+With a [Firekeeper server](server.md), every PC backs up to and restores from the same place. Pair each PC once.
+
+### `pair <url> <code> [--name NAME] [--dry-run]`
+
+The server's owner starts pairing (see [the server guide](server.md#pair-a-device)) and gets a 6-digit code, valid for 10 minutes. On the PC:
+
+```console
+$ firekeeper pair https://saves.example.com 123456 --dry-run
+https://saves.example.com is reachable.
+Would pair this device as "deck" with code 123456, store its token
+in the OS keychain, and make config.toml use this server:
+  writes [storage] to /home/you/.config/firekeeper/config.toml
+Dry run: the code was not used and nothing was changed.
+$ firekeeper pair https://saves.example.com 123456
+Paired as "deck". The device token is in the OS keychain.
+config.toml now uses https://saves.example.com.
+```
+
+- The device's name on the server defaults to its hostname; choose another with `--name`.
+- The token is kept in the OS keychain (Secret Service on Linux, Credential Manager on Windows), never in `config.toml`.
+- `config.toml` gets `[storage] backend = "server"` and the `url`. If the file already has a `[storage]` section, it is left as it is and the lines to set are printed instead.
+- A dry run only checks that the server answers; the code stays unused.
+
+Then use the same commands as before. To share a game between PCs, give it the same ID on each (`game add --id`, see [below](#two-devices-sharing-one-game)). A backup is refused when another PC backed up a newer version this PC has not restored yet, so one PC can never overwrite another's progress by accident.
+
+If the server's owner revokes a PC, or the server is reset, its commands fail with "This device is no longer paired"; pair it again with a new code.
+
 ## Files and settings
 
 | What | Where (Linux) | Where (Windows) |
@@ -247,8 +277,9 @@ With `--home DIR` or `FIREKEEPER_HOME=DIR`, everything goes under `DIR` instead.
 
 ```toml
 [storage]
-backend = "local"                 # the only backend so far
-path = "/mnt/backup/firekeeper"   # default: <data folder>/storage
+backend = "local"                 # "local" (default) or "server"
+path = "/mnt/backup/firekeeper"   # local: default <data folder>/storage
+# url = "https://saves.example.com"  # server: set by `firekeeper pair`
 
 [recovery]
 path = "/mnt/backup/recovery"     # default: <data folder>/recovery
@@ -262,7 +293,7 @@ keep_daily_days = 30              # …plus the newest of each day for this long
 
 ## Two devices sharing one game
 
-Until server sync arrives, two PCs can share a storage folder (for example on a network drive) by pointing `[storage] path` at it on both. Give the game the same ID on both:
+Pair both PCs with the same server, or (without a server) point `[storage] path` at one shared folder, for example on a network drive. Give the game the same ID on both:
 
 ```sh
 # PC 1
@@ -272,4 +303,4 @@ firekeeper game add "Ember Quest" --root D:/Games/ember-quest --id <ID from PC 1
 firekeeper restore "Ember Quest"
 ```
 
-Use the same `saves detect` result or install-relative locations (`<root>/…`) on both, so the templates match. Don't run Firekeeper on both PCs at the same moment against a shared folder: the local storage is meant for one process at a time.
+Use the same `saves detect` result or install-relative locations (`<root>/…`) on both, so the templates match. With a shared folder, don't run Firekeeper on both PCs at the same moment: the local storage is meant for one process at a time. A server has no such limit.
