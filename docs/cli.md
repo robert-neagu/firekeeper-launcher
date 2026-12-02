@@ -9,6 +9,7 @@ Every command that changes files has `--dry-run`, and a restore always copies th
 - [Games](#games): `game add`, `game list`, `game remove`
 - [Save locations](#save-locations): `saves detect`, `saves set`, `saves preview`
 - [Backing up and restoring](#backing-up-and-restoring): `backup`, `history`, `restore`, `undo`
+- [Playing](#playing): `launch`
 - [Keeping versions](#keeping-versions): `pin`, `unpin`, `prune`
 - [Using a Firekeeper server](#using-a-firekeeper-server): `pair`
 - [Files and settings](#files-and-settings)
@@ -62,7 +63,8 @@ Adds a game to the library.
 | `--root <DIR>` | The install folder. Needed when save locations are inside it (`<root>/Saves`). |
 | `--proton <DIR>` | The game runs through Proton; `DIR` is its compatibility data folder (the one containing `pfx`). Windows save locations then point inside the prefix. |
 | `--wine <DIR>` | The game runs through Wine with this `WINEPREFIX`. |
-| `--exe <FILE>`, `--proton-build <DIR>`, `--wine-binary <FILE>` | Stored for the launcher; not used yet. |
+| `--exe <FILE>` | The program `launch` starts (for Proton and Wine, the Windows `.exe`). |
+| `--proton-build <DIR>`, `--wine-binary <FILE>` | The Proton build folder (with the `proton` script), or the `wine` to use instead of the one on `PATH`. |
 | `--id <ID>` | Use an existing game ID, so this device shares the game's history with another one. |
 
 ```sh
@@ -210,6 +212,38 @@ Restoring an **older** version: your next backup makes it the latest version aga
 Puts back the files a restore replaced, using the recovery folder it printed (its path, or just its name). The undo itself also saves the current files first, so an undo can be undone.
 
 For safety, undo only accepts recovery folders inside the recovery folder root, and only writes where the game's current save locations reach. `--force` overrides both (for example after you changed the save locations on purpose), with a warning. It never writes through a symlink or outside the folder each file was restored into.
+
+## Playing
+
+### `launch <game> [--offline] [--dry-run] [-- <game arguments>]`
+
+Plays a game with its saves synced around it, so you never have to remember `restore` and `backup`:
+
+1. **Before:** compares the save files with the latest backup.
+   - Nothing new anywhere: the game starts.
+   - Another PC backed up since this one last synced, and nothing changed here: that backup is restored first (your current files go to a recovery folder, as with `restore`).
+   - Your files changed here *and* another PC backed up: **nothing is changed and the game is not started**. The message explains how to keep either side; nothing is ever picked for you.
+   - Your files changed here, but no other PC backed up: the game starts, and the changes are included in the backup afterwards.
+2. **Plays:** starts the game with its runner (native, Proton or Wine) and waits until it *and every process it started* have exited, so launchers that start the game and quit are handled. On Linux, Wine's helper processes (`wineserver` and others) that linger after the game closes are not waited for.
+3. **After:** backs up the save files, as `backup` would.
+
+```console
+$ firekeeper launch "Lantern Keeper"
+A newer backup (50cc6100, made 2026-12-01T15:40:12Z) is restored first.
+Restoring version 50cc6100:
+  overwrite /home/you/.local/share/Lantern/slot1/save.dat
+  ...
+Starting Lantern Keeper. Keep this window open: the saves are backed up when it exits.
+Lantern Keeper exited (code 0).
+0 added, 1 changed, 0 removed, 1 unchanged; 1 new blob(s), 2 B.
+Backed up as version 7c1e9a02.
+```
+
+**Another PC playing.** With a server, `launch` marks the game as being played on this PC until the backup is done. If another PC is marked as playing it, you get a warning naming that PC, and the game starts anyway: that PC may have crashed. Quit the game there first if it is really running, or both sessions' saves will conflict.
+
+**Offline.** If the server cannot be reached, the game starts anyway ("Playing offline") and the backup is tried again when it exits; if the server is still away, the saves stay on this PC and the next `launch` or `backup` uploads them. `--offline` skips the server entirely, before and after.
+
+Arguments after `--` go to the game. `--dry-run` shows what would be restored and what would be started, without doing either. A game without save locations still launches, without syncing.
 
 ## Keeping versions
 

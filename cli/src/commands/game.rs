@@ -17,14 +17,15 @@ pub struct AddArgs {
     /// Install folder (used for `<root>` save paths).
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
-    /// The game's executable (stored for the launcher; not used yet).
+    /// The program `firekeeper launch` starts.
     #[arg(long, value_name = "FILE")]
     exe: Option<PathBuf>,
     /// Runs through Proton with this compatibility data folder (the one
     /// containing `pfx`).
     #[arg(long, value_name = "DIR", conflicts_with = "wine")]
     proton: Option<PathBuf>,
-    /// The Proton build to run with (stored for the launcher; not used yet).
+    /// The Proton build to run with (the folder holding `proton`); needed
+    /// by `firekeeper launch`.
     #[arg(long, value_name = "DIR", requires = "proton")]
     proton_build: Option<PathBuf>,
     /// Runs through Wine with this prefix (`WINEPREFIX`).

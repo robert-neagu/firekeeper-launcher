@@ -18,6 +18,7 @@ blake3.workspace = true
 clap.workspace = true
 dirs.workspace = true
 firekeeper-core.workspace = true
+firekeeper-launcher.workspace = true
 firekeeper-saves = { workspace = true, features = ["manifest"] }
 firekeeper-storage-local.workspace = true
 firekeeper-storage-server.workspace = true

@@ -36,34 +36,39 @@ impl App {
 
     /// Opens the configured storage backend.
     pub fn storage(&self) -> Result<Box<dyn StorageBackend>> {
-        match self.config.storage.backend {
-            StorageKind::Local => {
-                let path = self.config.storage_path(&self.locations);
-                let storage = LocalStorage::open(&path)
-                    .with_context(|| format!("cannot open storage at {}", path.display()))?;
-                Ok(Box::new(storage))
-            }
-            StorageKind::Server => {
-                let Some(url) = self.config.storage.url.as_deref() else {
-                    bail!(
-                        "config.toml sets backend = \"server\" but no url; pair with \
-                         `firekeeper pair <server url> <code>`"
-                    );
-                };
-                let place = TokenPlace::choose(self.config.token_file()?);
-                place.announce();
-                let token = place.store().load(url).with_context(|| {
-                    format!("cannot read this device's token from {}", place.describe())
-                })?;
-                let Some(token) = token else {
-                    bail!(
-                        "this device is not paired with {url}; ask the server owner for a \
-                         pairing code and run `firekeeper pair {url} <code>`"
-                    );
-                };
-                Ok(Box::new(ServerStorage::new(url, token)?))
-            }
+        if let Some(server) = self.server()? {
+            return Ok(Box::new(server));
         }
+        let path = self.config.storage_path(&self.locations);
+        let storage = LocalStorage::open(&path)
+            .with_context(|| format!("cannot open storage at {}", path.display()))?;
+        Ok(Box::new(storage))
+    }
+
+    /// The server client, when the server backend is configured (for what
+    /// only a server has, such as soft locks).
+    pub fn server(&self) -> Result<Option<ServerStorage>> {
+        if self.config.storage.backend != StorageKind::Server {
+            return Ok(None);
+        }
+        let Some(url) = self.config.storage.url.as_deref() else {
+            bail!(
+                "config.toml sets backend = \"server\" but no url; pair with \
+                 `firekeeper pair <server url> <code>`"
+            );
+        };
+        let place = TokenPlace::choose(self.config.token_file()?);
+        place.announce();
+        let token = place.store().load(url).with_context(|| {
+            format!("cannot read this device's token from {}", place.describe())
+        })?;
+        let Some(token) = token else {
+            bail!(
+                "this device is not paired with {url}; ask the server owner for a \
+                 pairing code and run `firekeeper pair {url} <code>`"
+            );
+        };
+        Ok(Some(ServerStorage::new(url, token)?))
     }
 
     /// The folder holding recovery folders.

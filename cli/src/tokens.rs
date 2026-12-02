@@ -51,10 +51,14 @@ impl TokenPlace {
         }
     }
 
-    /// Prints a note on stderr when the token is not in the keychain because
-    /// the user chose a file.
+    /// Prints a note on stderr (once per run) when the token is not in the
+    /// keychain because the user chose a file.
     pub fn announce(&self) {
+        static ANNOUNCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let Self::ConfiguredFile(path) = self {
+            if ANNOUNCED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
             eprintln!(
                 "Note: the device token is kept in {} ([storage] token_file), not in the OS keychain.",
                 path.display()

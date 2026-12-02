@@ -19,7 +19,7 @@ pub struct LibraryGame {
     /// Install folder on this device (resolves `<root>`).
     #[serde(default)]
     pub root: Option<PathBuf>,
-    /// Executable on this device. Not used until the launcher exists.
+    /// Executable on this device, started by `firekeeper launch`.
     #[serde(default)]
     pub executable: Option<PathBuf>,
     /// How the game runs on this device.

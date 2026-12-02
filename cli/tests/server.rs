@@ -403,3 +403,119 @@ fn pairing_over_plain_http_to_another_host_needs_insecure() {
     assert!(err.contains("--insecure"), "{err}");
     assert!(!pc.home.join("config.toml").exists());
 }
+
+/// Not a real test: the fake game for `launch` (see `tests/launch.rs`).
+#[test]
+fn game_process() {
+    let Ok(save) = std::env::var("FK_GAME_SAVE") else {
+        return;
+    };
+    let seen = std::env::var("FK_GAME_SEEN").unwrap();
+    fs::write(
+        seen,
+        fs::read_to_string(&save).unwrap_or_else(|_| "<none>".into()),
+    )
+    .unwrap();
+    fs::write(&save, std::env::var("FK_GAME_WRITE").unwrap()).unwrap();
+    std::process::exit(0);
+}
+
+#[test]
+fn launch_syncs_through_the_server() {
+    let server = TestServer::start();
+    let dir = tempfile::tempdir().unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let devices = [
+        Device::new(dir.path(), "pc"),
+        Device::new(dir.path(), "laptop"),
+    ];
+    let mut id: Option<String> = None;
+    for (n, device) in devices.iter().enumerate() {
+        let name = if n == 0 { "pc" } else { "laptop" };
+        device.ok(&["pair", &server.url, &server.code(), "--name", name]);
+        let root = dir.path().join(format!("{name}-install"));
+        fs::create_dir_all(root.join("saves")).unwrap();
+        let mut args = vec![
+            "game",
+            "add",
+            "Lantern",
+            "--exe",
+            exe.to_str().unwrap(),
+            "--root",
+            root.to_str().unwrap(),
+        ];
+        let shared: String = id.clone().unwrap_or_default();
+        if !shared.is_empty() {
+            args.extend(["--id", shared.as_str()]);
+        }
+        let added = device.ok(&args);
+        id.get_or_insert_with(|| after(&added, "(").split(')').next().unwrap().to_owned());
+        device.ok(&[
+            "saves",
+            "set",
+            "Lantern",
+            root.join("saves").to_str().unwrap(),
+        ]);
+    }
+    let launch = |device: &Device, name: &str, text: &str| -> (String, String) {
+        let out = Command::new(env!("CARGO_BIN_EXE_firekeeper"))
+            .args([
+                "launch",
+                "Lantern",
+                "--",
+                "game_process",
+                "--exact",
+                "--test-threads=1",
+                "--nocapture",
+                "-q",
+            ])
+            .env("FIREKEEPER_HOME", &device.home)
+            .env("FIREKEEPER_TOKEN_FILE", device.home.join("tokens.json"))
+            .env(
+                "FK_GAME_SAVE",
+                dir.path().join(format!("{name}-install/saves/slot.sav")),
+            )
+            .env("FK_GAME_SEEN", dir.path().join(format!("{name}-seen.txt")))
+            .env("FK_GAME_WRITE", text)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            out.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(stdout.contains("Backed up as version"), "{stdout}");
+        (
+            read(&dir.path().join(format!("{name}-seen.txt"))),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let (seen, stderr) = launch(&devices[0], "pc", "pc 1");
+    assert_eq!(seen, "<none>");
+    assert!(!stderr.contains("Warning"), "{stderr}");
+    assert_eq!(launch(&devices[1], "laptop", "laptop 2").0, "pc 1");
+
+    // The laptop says it is playing (or crashed while playing): the PC is
+    // warned but still plays, and releases its own lock afterwards.
+    let tokens: Value = serde_json::from_str(&read(&devices[1].home.join("tokens.json"))).unwrap();
+    let laptop_token = tokens[&server.url].as_str().unwrap();
+    let game = id.unwrap();
+    let lock = server.call(
+        "POST",
+        &format!("games/{game}/lock"),
+        Some(laptop_token),
+        json!({}),
+    );
+    assert!(lock["other"].is_null(), "{lock}");
+    let (seen, stderr) = launch(&devices[0], "pc", "pc 3");
+    assert_eq!(seen, "laptop 2");
+    assert!(stderr.contains("Warning: \"laptop\" started"), "{stderr}");
+    let lock = server.call(
+        "POST",
+        &format!("games/{game}/lock"),
+        Some(laptop_token),
+        json!({}),
+    );
+    assert!(lock["other"].is_null(), "the PC kept its lock: {lock}");
+}

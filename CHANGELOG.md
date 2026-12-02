@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) `firekeeper launch <game> [--offline] [--dry-run] [-- args]`: restores a newer backup first, stops if both sides changed, starts the game with its runner, waits for the whole process tree, then backs up. Plays offline when the server cannot be reached. `--exe` is now used.
 - (Draft) Soft locks: `POST`/`DELETE /api/v1/games/{game}/lock` on the server (in memory, 12-hour staleness, never refusing) and `ServerStorage::take_lock`/`release_lock` in the client.
 - (Draft) The server stores blobs zstd-compressed (`<hash>.zst`, level 3); the API, the client and hashes are unchanged, and uncompressed blobs from older servers are still served. New dependency: `async-compression` (tokio + zstd).
 - (Draft) `[storage] token_file` and `pair --token-file`: keep the device token in an owner-only file instead of the OS keychain, with a note on every use. `pair` refuses plain `http://` to a host that is not loopback unless `--insecure` is given.
@@ -18,6 +19,8 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 - (Draft) `firekeeper-storage-server`: `ServerStorage`, `pair`, `TokenStore` with keychain and memory stores. Server: `Options`/`open_with`, `POST /api/v1/blobs/cleanup`.
 - (Draft) The server stores the authenticated device on each commit. `StorageBackend::commit` may record the authenticated device instead of `version.device`; the conformance suite ignores `device` when comparing versions.
 - (Draft, before Gate M1) `firekeeper-server`: axum + SQLite server with config file and env vars, `/api/v1/health`, owner setup, owner login, device pairing and revocation, and the save endpoints. `storage_conformance!(async make)`.
+- (Draft) Runners ignore known Wine and Proton helper processes (`wineserver`, `services.exe`, `winedevice.exe`, `explorer.exe`, …) when deciding a game has exited, on Linux only. `tree::ProcessTree`, `ProcessInfo` and `Remaining` make the decision testable without real processes.
+- (Draft) `firekeeper-launcher`: `NativeRunner`, `ProtonRunner` and `WineRunner`, with process-tree exit detection (launch marker in the environment plus parent tracking, polled with `sysinfo`). `CommandPlan` shows what a runner would run. New dependency: `sysinfo` 0.36 (`system` feature only).
 - Scans skip game store bookkeeping files (Steam Cloud's `steam_autocloud.vdf`) as `SkipReason::StoreMetadata`, shown in `saves preview`; a restore never writes or removes them (`snapshot::is_store_metadata`).
 - `firekeeper dev sandbox-cycle` (hidden): copies a game's save folders into a sandbox and runs the whole backup and restore cycle on the copies. `docs/testing/real-games.md`: the checklist for step 1.9.
 - Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
