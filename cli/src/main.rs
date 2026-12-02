@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod library;
 mod locations;
+mod pending;
 mod prompt;
 mod tokens;
 
@@ -46,9 +47,28 @@ enum Command {
         /// Show what would happen without changing or starting anything.
         #[arg(long)]
         dry_run: bool,
+        /// What to do with a pending save instead of asking (default without
+        /// a terminal: keep-both).
+        #[arg(long, value_enum, value_name = "CHOICE")]
+        pending: Option<commands::pending::Choice>,
         /// Arguments for the game, after `--`.
         #[arg(last = true)]
         args: Vec<String>,
+    },
+    /// List saves changed outside Firekeeper, or decide what happens to one.
+    Pending {
+        #[command(subcommand)]
+        action: Option<PendingCommand>,
+    },
+    /// Watch for saves changed outside Firekeeper and record them as pending.
+    Watch {
+        /// Seconds between looks; a change counts once the files stayed the
+        /// same for this long.
+        #[arg(long, default_value_t = 30, value_name = "SECONDS")]
+        interval: u64,
+        /// Look once and exit, without waiting for files to settle.
+        #[arg(long)]
+        once: bool,
     },
     /// Back up a game's saves as a new version.
     Backup {
@@ -148,10 +168,26 @@ struct VersionArgs {
 // `AddArgs` holds several paths, which are larger on Windows. The value is
 // parsed once per run, so boxing it would gain nothing.
 #[allow(clippy::large_enum_variant)]
+/// `pending` subcommands.
+#[derive(Debug, Subcommand)]
+enum PendingCommand {
+    /// Decide what happens to a game's pending save.
+    Resolve {
+        /// Game title or ID.
+        game: String,
+        /// overwrite-cloud, overwrite-local, keep-both or cancel.
+        #[arg(value_enum)]
+        choice: commands::pending::Choice,
+        /// Show what would happen without changing anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum GameCommand {
     /// Add a game to the library.
-    Add(commands::game::AddArgs),
+    Add(Box<commands::game::AddArgs>),
     /// List the games in the library.
     List,
     /// Remove a game from the library. Its backups and save files are not
@@ -262,7 +298,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     }
     let mut app = app::App::load(cli.home)?;
     match cli.command {
-        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, args),
+        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, *args),
         Command::Game(GameCommand::List) => commands::game::list(&app),
         Command::Game(GameCommand::Remove { game, dry_run }) => {
             commands::game::remove(&mut app, &game, dry_run)
@@ -285,14 +321,29 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             game,
             offline,
             dry_run,
+            pending,
             args,
         } => {
             let options = commands::launch::LaunchOptions {
                 offline,
                 dry_run,
+                pending,
                 args,
             };
             commands::launch::launch(&mut app, &game, options).await
+        }
+        Command::Pending { action: None } => commands::pending::list(&app).await,
+        Command::Pending {
+            action:
+                Some(PendingCommand::Resolve {
+                    game,
+                    choice,
+                    dry_run,
+                }),
+        } => commands::pending::resolve(&mut app, &game, choice, dry_run).await,
+        Command::Watch { interval, once } => {
+            commands::pending::watch(&app, std::time::Duration::from_secs(interval.max(1)), once)
+                .await
         }
         Command::Backup { game, dry_run } => commands::sync::backup(&mut app, &game, dry_run).await,
         Command::Restore {
@@ -301,17 +352,16 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             dry_run,
             keep_extra,
             yes,
-        } => {
-            commands::sync::restore(
-                &mut app,
-                &game,
-                version.as_deref(),
-                dry_run,
-                keep_extra,
-                yes,
-            )
-            .await
-        }
+        } => commands::sync::restore(
+            &mut app,
+            &game,
+            version.as_deref(),
+            dry_run,
+            keep_extra,
+            yes,
+        )
+        .await
+        .map(|_| ()),
         Command::Pair {
             url,
             code,
@@ -332,7 +382,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             recovery,
             dry_run,
             force,
-        } => commands::sync::undo(&app, &recovery, dry_run, force).await,
+        } => commands::sync::undo(&mut app, &recovery, dry_run, force).await,
         Command::History { game } => commands::sync::history(&app, &game).await,
         Command::Prune { game, dry_run } => {
             commands::sync::prune(&app, game.as_deref(), dry_run).await

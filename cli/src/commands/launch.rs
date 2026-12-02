@@ -2,8 +2,12 @@
 //!
 //! 1. Fetch the latest backup and compare the save files with the version
 //!    this device last synced.
-//! 2. Server newer, no local changes: restore it (the current files go to a
-//!    recovery folder first). Both changed: stop, start nothing, explain.
+//! 2. Save files changed outside Firekeeper, or both sides changed: a
+//!    pending save. Ask what to do (overwrite cloud, overwrite local, keep
+//!    both and play, cancel); without a terminal, or with `--pending`,
+//!    apply that choice (default keep both: "playing anyway" loses
+//!    nothing). Then, if the server is newer, restore it (the current files
+//!    go to a recovery folder first).
 //! 3. Start the game with its runner and wait until its whole process tree
 //!    has exited.
 //! 4. Back up the save files, committing on top of the version the game
@@ -21,11 +25,15 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, bail};
 use firekeeper_core::{LaunchSpec, Runner, RunnerConfig};
 use firekeeper_launcher::{NativeRunner, ProtonRunner, WineRunner};
-use firekeeper_saves::snapshot::{ScanOptions, diff, scan};
+use firekeeper_saves::snapshot::diff;
 
-use crate::app::{App, path_context, short_version};
+use std::io::IsTerminal;
+
+use crate::app::{App, short_version};
+use crate::commands::pending::{Choice, Outcome, apply, running_marker};
 use crate::commands::sync;
 use crate::library::LibraryGame;
+use crate::pending::{PendingStore, changed_outside};
 
 /// Options for `launch`.
 pub struct LaunchOptions {
@@ -33,6 +41,8 @@ pub struct LaunchOptions {
     pub offline: bool,
     /// Show what would happen; start nothing and change nothing.
     pub dry_run: bool,
+    /// What to do with a pending save, instead of asking.
+    pub pending: Option<Choice>,
     /// Extra arguments for the game.
     pub args: Vec<String>,
 }
@@ -62,7 +72,9 @@ pub async fn launch(app: &mut App, query: &str, options: LaunchOptions) -> Resul
         );
     } else if options.offline {
         println!("Playing offline (--offline): the saves are not checked or backed up.");
-    } else if check_before(app, query, &game, options.dry_run).await? == Before::Offline {
+    } else if check_before(app, query, &game, options.dry_run, options.pending).await?
+        == Before::Offline
+    {
         offline = true;
     }
 
@@ -87,10 +99,12 @@ pub async fn launch(app: &mut App, query: &str, options: LaunchOptions) -> Resul
         None
     };
     println!("Starting {title}. Keep this window open: the saves are backed up when it exits.");
+    let marker = RunningMarker::new(running_marker(app, game.game.id));
     let exit = match runner.launch(&spec) {
         Ok(running) => running.wait().await,
         Err(err) => Err(err),
     };
+    drop(marker);
     let exit = match exit {
         Ok(exit) => exit,
         Err(err) => {
@@ -106,6 +120,9 @@ pub async fn launch(app: &mut App, query: &str, options: LaunchOptions) -> Resul
     if !synced {
         return Ok(());
     }
+    // What the game wrote is Firekeeper's doing, not an outside change,
+    // even if it cannot be uploaded now.
+    crate::commands::pending::remember_local_state(app, query)?;
     if options.offline {
         println!(
             "Offline: the saves were not backed up. `firekeeper backup {query}` (or the next \
@@ -196,15 +213,52 @@ fn runner_for(config: &RunnerConfig) -> Box<dyn Runner> {
     }
 }
 
-/// Before playing: restore a newer backup, or stop on a conflict.
+/// Before playing: settle a pending save, then restore a newer backup.
 async fn check_before(
     app: &mut App,
     query: &str,
     game: &LibraryGame,
     dry_run: bool,
+    choice: Option<Choice>,
 ) -> Result<Before> {
-    match compare(app, game).await {
-        Ok(Compare::UpToDate { local_changes }) => {
+    let mut found = match compare(app, game).await {
+        Ok(found) => found,
+        Err(err) if is_unavailable(&err) => {
+            println!(
+                "Playing offline: the server cannot be reached ({}). The saves are backed up \
+                 when it can be.",
+                root_message(&err)
+            );
+            return Ok(Before::Offline);
+        }
+        Err(err) => return Err(err),
+    };
+
+    let mut store = PendingStore::open(&app.locations.data_dir)?;
+    let id = game.game.id;
+    if (found.outside || found.conflict()) && store.record(id, game.last_synced) {
+        store.save()?;
+    }
+    if store.get(id).is_some() {
+        let choice = choose(game, &found, choice)?;
+        if dry_run {
+            println!("Would apply {choice:?} to the pending save first.");
+            println!("Dry run: nothing was changed or started.");
+            return Ok(Before::Ready);
+        }
+        if apply(app, query, &mut store, choice, false).await? == Outcome::Cancelled {
+            bail!("cancelled: the game was not started, and the save is still pending");
+        }
+        let game = app.library.find(query)?.clone();
+        found = compare(app, &game).await?;
+    }
+
+    match found {
+        Compare {
+            head: None,
+            local_changes,
+            ..
+        } => {
             if local_changes {
                 println!(
                     "This PC has save changes that were never backed up; they are backed up \
@@ -215,10 +269,11 @@ async fn check_before(
             }
             Ok(Before::Ready)
         }
-        Ok(Compare::ServerNewer {
-            head,
+        Compare {
+            head: Some(head),
             local_changes: false,
-        }) => {
+            ..
+        } => {
             println!(
                 "A newer backup ({}, made {}) is restored first.",
                 short_version(head.id),
@@ -227,66 +282,108 @@ async fn check_before(
             sync::restore(app, query, None, dry_run, false, false).await?;
             Ok(Before::Ready)
         }
-        Ok(Compare::ServerNewer { head, .. }) => bail!(
-            "both sides have new saves for {title:?}: the latest backup ({version}, made {made}) \
-             is newer than what this PC last synced, and the save files here changed since then. \
-             Nothing was changed and the game was not started.\n\
-             - To play the latest backup: `firekeeper restore {query}` (this PC's files are \
-             copied to a recovery folder first), then launch again.\n\
-             - To keep this PC's files instead: restore, then `firekeeper undo <the folder it \
-             prints>` and `firekeeper backup {query}`; the other backup stays in the history.",
-            title = game.game.title,
-            version = short_version(head.id),
-            made = head.created_at,
+        Compare {
+            head: Some(head), ..
+        } => bail!(
+            "both sides still have new saves for {:?} (latest backup {}); nothing more was \
+             changed and the game was not started. See `firekeeper pending`",
+            game.game.title,
+            short_version(head.id),
         ),
-        Err(err) if is_unavailable(&err) => {
-            println!(
-                "Playing offline: the server cannot be reached ({}). The saves are backed up \
-                 when it can be.",
-                root_message(&err)
-            );
-            Ok(Before::Offline)
-        }
-        Err(err) => Err(err),
     }
 }
 
+/// The choice for a pending save: from `--pending`, from the user on a
+/// terminal, or keep both ("playing anyway") without one.
+fn choose(game: &LibraryGame, found: &Compare, given: Option<Choice>) -> Result<Choice> {
+    if let Some(choice) = given {
+        return Ok(choice);
+    }
+    let newer = match &found.head {
+        Some(head) => format!(
+            ", and another device backed up since ({}, made {})",
+            short_version(head.id),
+            head.created_at
+        ),
+        None => String::new(),
+    };
+    println!(
+        "{:?} has a pending save: its files on this PC changed outside Firekeeper{newer}.",
+        game.game.title
+    );
+    if !std::io::stdin().is_terminal() {
+        println!(
+            "No terminal to ask on, so playing anyway, which keeps both. Decide later with \
+             `firekeeper pending`."
+        );
+        return Ok(Choice::KeepBoth);
+    }
+    println!("  1. Overwrite cloud: back up this PC's files as the latest version");
+    println!(
+        "  2. Overwrite local: use the latest backup (this PC's files go to a recovery folder)"
+    );
+    println!("  3. Keep both and play: nothing is lost; decide later");
+    let picked = crate::prompt::ask_number(3, "the save is still pending")?;
+    Ok([
+        Choice::OverwriteCloud,
+        Choice::OverwriteLocal,
+        Choice::KeepBoth,
+    ][picked - 1])
+}
+
 /// How this PC's saves compare with the storage.
-pub enum Compare {
-    /// The latest backup is the one this PC last synced (or there is none).
-    UpToDate {
-        /// The files here changed since.
-        local_changes: bool,
-    },
-    /// Another device backed up since this PC last synced.
-    ServerNewer {
-        /// The latest backup.
-        head: firekeeper_core::SaveVersion,
-        /// The files here changed too.
-        local_changes: bool,
-    },
+pub struct Compare {
+    /// The latest backup, if it is not the one this PC last synced.
+    pub head: Option<firekeeper_core::SaveVersion>,
+    /// The files here differ from the version this PC last synced.
+    pub local_changes: bool,
+    /// They were changed outside Firekeeper.
+    pub outside: bool,
+}
+
+impl Compare {
+    /// Both this PC and another device changed the saves.
+    pub fn conflict(&self) -> bool {
+        self.head.is_some() && self.local_changes
+    }
 }
 
 /// Compares the save files with the version this PC last synced, and that
 /// version with the latest backup.
 pub async fn compare(app: &App, game: &LibraryGame) -> Result<Compare> {
-    let Some(spec) = &game.game.save_spec else {
+    let Some(current) = crate::pending::current_files(game)? else {
         bail!("{:?} has no save locations", game.game.title);
     };
     let storage = app.storage()?;
     let head = storage.head(game.game.id).await?;
-    let ctx = path_context(game)?;
-    let current = scan(spec, &ctx, &ScanOptions::default())?;
     let previous =
         sync::last_synced_files(storage.as_ref(), game.game.id, game.last_synced).await?;
-    let local_changes = !diff(&previous, &current.snapshot.files).is_empty();
-    Ok(match head {
-        Some(head) if Some(head.id) != game.last_synced => Compare::ServerNewer {
-            head,
-            local_changes,
-        },
-        _ => Compare::UpToDate { local_changes },
+    Ok(Compare {
+        local_changes: !diff(&previous, &current).is_empty(),
+        outside: changed_outside(game, &current, &previous),
+        head: head.filter(|head| Some(head.id) != game.last_synced),
     })
+}
+
+/// Marks a game as being played by this process while it exists.
+struct RunningMarker(std::path::PathBuf);
+
+impl RunningMarker {
+    fn new(path: std::path::PathBuf) -> Self {
+        // Best effort: without it, `watch` may only notice the session's
+        // changes a little early.
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&path, std::process::id().to_string());
+        Self(path)
+    }
+}
+
+impl Drop for RunningMarker {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// After playing: back up, or explain why not.

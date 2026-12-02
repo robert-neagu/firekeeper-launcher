@@ -27,6 +27,12 @@ pub struct LibraryGame {
     /// The version this device last backed up or restored.
     #[serde(default)]
     pub last_synced: Option<VersionId>,
+    /// A digest of the save files as Firekeeper last left them (after a
+    /// backup, restore, undo or game session). Save files that differ from
+    /// it, and from `last_synced`, were changed outside Firekeeper: a
+    /// pending save. `None` until Firekeeper first touches the game.
+    #[serde(default)]
+    pub local_state: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
