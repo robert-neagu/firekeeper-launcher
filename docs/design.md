@@ -315,7 +315,7 @@ A catalog is one JSON file at a stable URL, usually in a git repo, so anyone can
 
 ## Library and artwork
 
-The library is a cover-art grid like Steam's, with fewer layers. One click opens a game page that holds Play, sync status, the pending-save box and settings together, with no separate properties dialog.
+(Step 3.4 draft: `app/` holds a deliberately unstyled SvelteKit page and `app/src-tauri` the Tauri 2 shell, a Cargo workspace of its own so nothing else needs WebKitGTK. Its commands call the `firekeeper-cli` library, each on a blocking thread with its own runtime, loading library and config fresh like one CLI run; terminal questions are disabled, so the CLI's non-interactive rules apply. Events to the UI and structured progress output are later steps.) The library is a cover-art grid like Steam's, with fewer layers. One click opens a game page that holds Play, sync status, the pending-save box and settings together, with no separate properties dialog.
 
 - **Artwork.** Each game has four slots matching Steam's: cover (600×900), hero banner, logo and icon. Users upload their own images, and Firekeeper ships no artwork. If the user adds their own SteamGridDB API key in settings, Firekeeper suggests images for empty slots. Without a key, nothing is fetched.
 - **Add to Steam.** A button on the game page writes a non-Steam shortcut into Steam's `shortcuts.vdf`. The shortcut points at `firekeeper launch <game-id>`, so save sync still wraps every launch from Steam, including Steam Deck Game Mode. Firekeeper also copies the game's artwork into Steam's grid folder. Steam must be closed while the file is written, so Firekeeper asks the user to close it first.
