@@ -52,6 +52,11 @@ fn helper_process() {
             std::process::exit(0);
         }
         "quick" => std::process::exit(3),
+        // Stays around like a Wine service (killed by the test).
+        "linger" => {
+            std::thread::sleep(Duration::from_secs(30));
+            std::process::exit(0);
+        }
         other => panic!("unknown role {other}"),
     }
 }
@@ -239,6 +244,60 @@ mod linux {
         assert!(
             called.contains(&format!("pwd:{}", dir.path().display())),
             "{called}"
+        );
+    }
+
+    /// A fake Wine that leaves a `wineserver` behind, as Wine does for a
+    /// few seconds (or much longer with a persistence setting).
+    #[tokio::test]
+    async fn a_lingering_wineserver_does_not_keep_the_game_running() {
+        let dir = tempfile::tempdir().unwrap();
+        // A process named `wineserver`: this test binary in the "linger"
+        // role, started through a link with that name.
+        let wineserver = dir.path().join("wineserver");
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &wineserver).unwrap();
+        let pid_file = dir.path().join("wineserver.pid");
+        let wine = dir.path().join("fake-wine");
+        std::fs::write(
+            &wine,
+            format!(
+                "#!/bin/sh\n{ROLE}=linger {OUT}='{}' '{}' {} &\necho $! > '{}'\nexit 0\n",
+                dir.path().join("linger.txt").display(),
+                wineserver.display(),
+                helper_args().join(" "),
+                pid_file.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let spec = windows_game(
+            dir.path(),
+            RunnerConfig::Wine {
+                wine: Some(wine),
+                prefix: dir.path().join("prefix"),
+            },
+        );
+        let started = Instant::now();
+        let exit = WineRunner::new()
+            .with_poll_interval(POLL)
+            .launch(&spec)
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        let took = started.elapsed();
+        // Clean up the lingering process before checking anything.
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let still_there = Path::new("/proc").join(pid.trim()).exists();
+        let _ = Command::new("kill").arg(pid.trim()).status();
+        assert_eq!(exit.code, Some(0));
+        assert!(
+            still_there,
+            "the fake wineserver should still have been running"
+        );
+        assert!(
+            took < Duration::from_secs(10),
+            "waited {took:?} for wineserver"
         );
     }
 

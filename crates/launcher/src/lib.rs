@@ -12,7 +12,9 @@
 //!
 //! **Exit detection.** Launchers often start the real game and quit, and
 //! Wine keeps helper processes running. A game counts as exited only when
-//! no process of its tree is left. Every launch gets a unique
+//! no process of its tree is left, apart from known Wine helpers
+//! ([`tree::WINE_HELPERS`], Linux only) such as a lingering `wineserver`.
+//! Every launch gets a unique
 //! [`LAUNCH_ID_ENV`] value, which child processes inherit; a watcher thread
 //! polls the process list and treats a process as part of the game if it
 //! carries that value or descends from a process already seen in the tree

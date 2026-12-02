@@ -215,10 +215,19 @@ fn watch(mut child: Child, launch_id: &str, poll: Duration) -> Result<GameExit> 
     };
     loop {
         let left = tree.poll();
-        if left == 0 {
+        if left.game == 0 {
+            if left.helpers > 0 {
+                tracing::debug!(
+                    helpers = left.helpers,
+                    "only Wine helper processes are left; the game has exited"
+                );
+            }
             break;
         }
-        tracing::debug!(left, "game's main process exited; waiting for the rest");
+        tracing::debug!(
+            left = left.game,
+            "game's main process exited; waiting for the rest"
+        );
         std::thread::sleep(poll);
     }
     Ok(GameExit { code })
