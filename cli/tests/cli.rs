@@ -132,6 +132,11 @@ fn a_full_backup_and_restore_cycle() {
     // Undo it: back to the v2 files.
     let undo_plan = pc.ok(&["undo", &recovery, "--dry-run"]);
     assert!(undo_plan.contains("put back"), "{undo_plan}");
+    // Versions are shown by their short ID, as everywhere else.
+    assert!(
+        undo_plan.starts_with(&format!("Restore of version {v1} (")),
+        "{undo_plan}"
+    );
     assert_eq!(read(&saves.join("slot1.sav")), "level 1");
     pc.ok(&["undo", &recovery]);
     assert_eq!(read(&saves.join("slot1.sav")), "level 7");
@@ -609,6 +614,44 @@ fn detect_uses_an_exact_match_without_asking() {
     assert!(!out.contains("not an exact match"), "{out}");
     assert!(
         out.contains("Using the manifest entry \"Ember Quest\""),
+        "{out}"
+    );
+}
+
+#[test]
+fn preview_lists_files_left_out_by_patterns() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    let world = dir.path().join("World");
+    write(&world.join("level.dat"), "level");
+    write(&world.join("level.dat_old"), "old");
+    write(&world.join("session.lock"), "lock");
+    for i in 0..25 {
+        write(&world.join("logs").join(format!("{i:02}.log")), "log");
+    }
+    pc.ok(&["game", "add", "Blocks"]);
+    pc.ok(&[
+        "saves",
+        "set",
+        "Blocks",
+        world.to_str().unwrap(),
+        "--exclude",
+        "session.lock",
+        "--exclude",
+        "*_old",
+        "--exclude",
+        "logs/*",
+    ]);
+    let out = pc.ok(&["saves", "preview", "Blocks"]);
+    assert!(out.contains("1 file(s)"), "{out}");
+    let excluded = out
+        .lines()
+        .filter(|l| l.ends_with(": excluded by pattern"))
+        .count();
+    assert_eq!(excluded, 20, "{out}");
+    assert!(out.contains("level.dat_old: excluded by pattern"), "{out}");
+    assert!(
+        out.contains("… and 7 more file(s) excluded by pattern"),
         "{out}"
     );
 }

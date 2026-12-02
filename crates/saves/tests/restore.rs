@@ -199,11 +199,18 @@ async fn undo_puts_back_exactly_what_was_there_and_can_itself_be_undone() {
         [env.saves().join("a.sav"), env.saves().join("c.sav")]
     );
     assert_eq!(info.removes, [env.saves().join("sub").join("b.sav")]);
+    assert_eq!(info.version, Some(version.id));
 
     let undo = undo_restore(&recovery_dir, &env.recovery, &UndoOptions::default())
         .await
         .unwrap();
     assert_eq!(env.files(), map(STATE_B));
+
+    // An undo's own recovery folder belongs to no version.
+    let undo_info = read_recovery(undo.recovery.as_ref().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(undo_info.version, None);
 
     undo_restore(
         &undo.recovery.unwrap(),

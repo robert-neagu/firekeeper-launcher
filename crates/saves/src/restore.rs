@@ -429,6 +429,9 @@ struct RecoveryManifest {
     game: GameId,
     created_at: Timestamp,
     reason: String,
+    /// The version a restore wrote; absent for undos and older folders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version: Option<VersionId>,
     entries: Vec<RecoveryEntry>,
 }
 
@@ -505,7 +508,15 @@ pub async fn restore(
         }
     }
     let reason = format!("restore of version {}", plan.version);
-    let mut report = run(plan.game, &reason, &ops, Some(storage), recovery_root).await?;
+    let mut report = run(
+        plan.game,
+        &reason,
+        Some(plan.version),
+        &ops,
+        Some(storage),
+        recovery_root,
+    )
+    .await?;
     report.leftovers_removed = leftovers_removed;
     Ok(report)
 }
@@ -519,6 +530,9 @@ pub struct RecoveryInfo {
     pub created_at: Timestamp,
     /// Why it was made, such as `restore of version …`.
     pub reason: String,
+    /// The version the restore wrote, when it was a restore (recovery
+    /// folders made before this field existed have none).
+    pub version: Option<VersionId>,
     /// Files an undo would put back (they existed before).
     pub restores: Vec<PathBuf>,
     /// Files an undo would remove (they did not exist before).
@@ -534,6 +548,7 @@ pub async fn read_recovery(recovery_dir: &Path) -> Result<RecoveryInfo, RestoreE
         game: manifest.game,
         created_at: manifest.created_at,
         reason: manifest.reason.clone(),
+        version: manifest.version,
         restores: restores.into_iter().map(|e| e.target.clone()).collect(),
         removes: removes.into_iter().map(|e| e.target.clone()).collect(),
     })
@@ -646,7 +661,7 @@ pub async fn undo_restore(
         return Err(RestoreError::NeedsUser(problems));
     }
     let reason = format!("undo of {}", recovery_dir.display());
-    run(manifest.game, &reason, &ops, None, recovery_root).await
+    run(manifest.game, &reason, None, &ops, None, recovery_root).await
 }
 
 /// Whether `path` has `.` or `..` components. `Path::components` drops a
@@ -678,6 +693,7 @@ fn is_plain_file_name(name: &str) -> bool {
 async fn run(
     game: GameId,
     reason: &str,
+    version: Option<VersionId>,
     ops: &[Op],
     storage: Option<&dyn StorageBackend>,
     recovery_root: &Path,
@@ -703,7 +719,7 @@ async fn run(
 
     // 2. Save what is about to change. Still nothing has changed if this
     // fails.
-    let recovery = match save_recovery(game, reason, ops, recovery_root).await {
+    let recovery = match save_recovery(game, reason, version, ops, recovery_root).await {
         Ok(recovery) => recovery,
         Err(err) => {
             staging.clean_up().await;
@@ -879,6 +895,7 @@ struct Recovery {
 async fn save_recovery(
     game: GameId,
     reason: &str,
+    version: Option<VersionId>,
     ops: &[Op],
     recovery_root: &Path,
 ) -> Result<Recovery, RestoreError> {
@@ -930,6 +947,7 @@ async fn save_recovery(
             game,
             created_at: Timestamp::now(),
             reason: reason.to_owned(),
+            version,
             entries,
         };
         let json = serde_json::to_vec_pretty(&manifest).map_err(|e| RestoreError::Io {
