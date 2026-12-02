@@ -1,7 +1,7 @@
 //! `firekeeper backup`, `restore`, `undo`, `history`, `pin` and `unpin`.
 
 use std::collections::HashSet;
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -237,7 +237,7 @@ pub async fn restore(
                 "not restoring over changes that were never backed up; rerun with --yes to confirm"
             );
         }
-        if !confirm("Restore anyway?")? {
+        if !crate::prompt::confirm("Restore anyway?")? {
             bail!("cancelled; nothing was changed");
         }
     }
@@ -315,18 +315,6 @@ fn unsynced_losses(
         .filter(|(file, disk)| changed.contains(&entry_key(file)) && touched.contains(&key(disk)))
         .map(|(_, disk)| disk)
         .collect())
-}
-
-/// Asks a yes/no question on the terminal; anything but y/yes is no.
-fn confirm(question: &str) -> Result<bool> {
-    print!("{question} [y/N] ");
-    std::io::stdout().flush()?;
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    Ok(matches!(
-        line.trim().to_ascii_lowercase().as_str(),
-        "y" | "yes"
-    ))
 }
 
 fn print_problems(problems: &[Problem]) {
