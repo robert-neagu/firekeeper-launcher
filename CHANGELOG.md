@@ -13,6 +13,8 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 - (Draft) `firekeeper-storage-server`: `ServerStorage`, `pair`, `TokenStore` with keychain and memory stores. Server: `Options`/`open_with`, `POST /api/v1/blobs/cleanup`.
 - (Draft) The server stores the authenticated device on each commit. `StorageBackend::commit` may record the authenticated device instead of `version.device`; the conformance suite ignores `device` when comparing versions.
 - (Draft, before Gate M1) `firekeeper-server`: axum + SQLite server with config file and env vars, `/api/v1/health`, owner setup, owner login, device pairing and revocation, and the save endpoints. `storage_conformance!(async make)`.
+- `firekeeper dev sandbox-cycle` (hidden): copies a game's save folders into a sandbox and runs the whole backup and restore cycle on the copies. `docs/testing/real-games.md`: the checklist for step 1.9.
+- Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
 - Retention: `firekeeper prune [game] [--dry-run]` deletes old versions and recovery folders per `[retention]` and `[recovery]` in `config.toml` (`saves::retention`).
 - `restore` asks before replacing changes that were never backed up (`--yes` when not on a terminal); `undo --force` for recovery folders outside the recovery root or files outside the current save locations; `restore` removes leftovers of an interrupted restore.
 - The `firekeeper` CLI (`firekeeper-cli`): `game add|list|remove`, `saves detect|set|preview`, `backup`, `restore`, `undo`, `history`, `pin`, `unpin`, with `--dry-run` on every command that changes files. `config.toml` and `library.json`.
