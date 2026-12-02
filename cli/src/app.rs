@@ -44,6 +44,16 @@ impl App {
         }
     }
 
+    /// The emulator profiles: the built-in ones, plus any in the
+    /// `profiles` folder next to `config.toml` (which may replace them).
+    pub fn profiles(&self) -> Result<firekeeper_emulators::Profiles> {
+        let mut profiles = firekeeper_emulators::Profiles::builtin()?;
+        if let Some(dir) = self.locations.config_file.parent() {
+            profiles.load_dir(&dir.join("profiles"))?;
+        }
+        Ok(profiles)
+    }
+
     /// The folder holding recovery folders.
     pub fn recovery_root(&self) -> PathBuf {
         self.config.recovery_path(&self.locations)

@@ -1,0 +1,31 @@
+# RetroArch: one save file per ROM, named after the ROM file.
+id = "retroarch"
+name = "RetroArch"
+notes = """
+Saves are named after the ROM file, so the game key is the ROM's file name. \
+With "Sort saves into folders by core name" on, they are in saves/<core>/; \
+both layouts are covered. Saves next to the ROM ("save files in content \
+directory") are not covered: use `saves set` for those."""
+
+# Where RetroArch keeps its data, tried in order. `<root>` is the folder
+# given with `game add --root` (portable installs, Windows, Steam).
+roots = [
+    "<xdgConfig>/retroarch",
+    "<home>/.var/app/org.libretro.RetroArch/config/retroarch",
+    "<winAppData>/RetroArch",
+    "<root>",
+]
+
+[key]
+kind = "rom_name"
+description = "the ROM's file name"
+example = "Lantern Quest (USA).sfc"
+
+[saves]
+paths = ["saves/{key|stem}.*", "saves/*/{key|stem}.*"]
+
+[states]
+paths = ["states/{key|stem}.state*", "states/*/{key|stem}.state*"]
+
+[fallback]
+paths = ["saves"]

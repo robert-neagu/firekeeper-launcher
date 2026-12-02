@@ -4,7 +4,8 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use firekeeper_core::{Glob, SaveSpec, Timestamp};
+use firekeeper_core::{GameKind, Glob, SaveSpec, Timestamp};
+use firekeeper_emulators::SpecOptions;
 use firekeeper_saves::manifest::cache::{MANIFEST_URL, ManifestCache, RefreshOutcome};
 use firekeeper_saves::manifest::{Candidate, Manifest, ManifestMatch};
 use firekeeper_saves::manual::spec_from_selection;
@@ -20,6 +21,7 @@ pub async fn detect(
     pick: Option<usize>,
     replace: bool,
     offline: bool,
+    emulator_options: SpecOptions,
 ) -> Result<()> {
     let game = app.library.find(query)?;
     if game.game.save_spec.is_some() && !replace {
@@ -27,6 +29,13 @@ pub async fn detect(
             "{:?} already has save locations; add --replace to replace them",
             game.game.title
         );
+    }
+    if let GameKind::Emulated { emulator, game_key } = &game.game.kind {
+        let (emulator, game_key) = (emulator.clone(), game_key.clone());
+        return detect_emulated(app, query, &emulator, &game_key, emulator_options);
+    }
+    if emulator_options != SpecOptions::default() {
+        bail!("--with-states and --whole-folder are for emulated games");
     }
     let title = game.game.title.clone();
     let manifest = load_manifest(app, offline).await?;
@@ -67,6 +76,64 @@ pub async fn detect(
         }
     }
     println!("Using the manifest entry {name:?}.");
+    store_spec(app, query, spec)
+}
+
+/// Save locations of an emulated game, from its emulator's profile.
+fn detect_emulated(
+    app: &mut App,
+    query: &str,
+    emulator: &str,
+    game_key: &str,
+    options: SpecOptions,
+) -> Result<()> {
+    let profiles = app.profiles()?;
+    let profile = profiles.get(emulator)?;
+    let game = app.library.find(query)?;
+    let ctx = path_context(game)?;
+    let roots = profile.existing_roots(&ctx);
+    if roots.is_empty() {
+        let tried: Vec<String> = profile
+            .root_templates()
+            .iter()
+            .map(|t| match t.resolve(&ctx) {
+                Ok(path) => format!("  {}", path.display()),
+                Err(_) => format!("  {t} (not on this device)"),
+            })
+            .collect();
+        bail!(
+            "{}'s data folder was not found. Tried:\n{}\nFor a portable install, add the \
+             game again with --root <the emulator's folder>, or choose folders with \
+             `firekeeper saves set`",
+            profile.name,
+            tried.join("\n")
+        );
+    }
+    let spec = profile.spec(game_key, &roots, options)?;
+    println!("{} profile, game key {game_key:?}:", profile.name);
+    for template in &spec.paths {
+        println!("  {template}");
+    }
+    if options.states {
+        println!("Save states are included: they can be large and tied to one emulator version.");
+    }
+    if options.whole_folder {
+        println!(
+            "This is the emulator's whole save folder, shared by all its games: keep it as one \
+             library entry (such as \"{} saves\"), not one per game.",
+            profile.name
+        );
+    }
+    let report = scan(&spec, &ctx, &ScanOptions::default())?;
+    if report.snapshot.files.is_empty() && !options.whole_folder {
+        println!(
+            "No saves for this game were found yet. If the emulator keeps every game's saves \
+             together (shared memory cards), use --whole-folder."
+        );
+        if let Some(notes) = &profile.notes {
+            println!("Note: {notes}");
+        }
+    }
     store_spec(app, query, spec)
 }
 
