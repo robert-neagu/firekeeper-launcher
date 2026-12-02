@@ -33,7 +33,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::filter::SaveFilter;
 use crate::snapshot::{
-    ScanOptions, SkipReason, SnapshotError, covers, hash_file, is_firekeeper_temp, scan,
+    ScanOptions, SkipReason, SnapshotError, covers, hash_file, is_firekeeper_temp,
+    is_store_metadata, scan,
 };
 
 const RECOVERY_FILE: &str = "recovery.json";
@@ -252,6 +253,13 @@ pub fn plan_restore(
     let mut seen: HashMap<String, PathBuf> = HashMap::new();
 
     for entry in &version.manifest {
+        // Older versions may hold a store's bookkeeping file (backed up
+        // before scans skipped it). It is not a save: leave the local one
+        // alone rather than refuse the whole restore.
+        let name = entry.path.as_str().rsplit('/').next().unwrap_or_default();
+        if is_store_metadata(name) {
+            continue;
+        }
         let root_dir = match entry.root.resolve(ctx) {
             Ok(dir) => dir,
             Err(TemplateError::NotAvailable(_)) => {

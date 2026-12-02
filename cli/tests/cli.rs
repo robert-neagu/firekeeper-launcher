@@ -520,6 +520,8 @@ fn sandbox_cycle_never_writes_to_the_real_folders() {
         "level 3",
     );
     write(&real.join("Saves").join("options.ini"), "volume 5");
+    // Steam Cloud's own file: copied, but never backed up or counted.
+    write(&real.join("Saves").join("steam_autocloud.vdf"), "steam");
     write(&real.join("profile.sav"), "profile");
     let sandbox = dir.path().join("sandbox");
     fs::create_dir_all(&sandbox).unwrap();
@@ -564,4 +566,49 @@ fn sandbox_cycle_rejects_missing_folders() {
         dir.path().join("nope").to_str().unwrap(),
     ]);
     assert!(err.contains("does not exist"), "{err}");
+}
+
+/// A device whose manifest cache holds the hand-written fixture manifest,
+/// so `saves detect --offline` never downloads anything.
+fn device_with_fixture_manifest(dir: &Path) -> Device {
+    let pc = Device::new(dir, "pc");
+    write(
+        &pc.home.join("cache").join("manifest").join("manifest.yaml"),
+        include_str!("../../crates/saves/tests/fixtures/manifest.yaml"),
+    );
+    pc
+}
+
+#[test]
+fn detect_warns_that_a_similar_name_may_be_another_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = device_with_fixture_manifest(dir.path());
+    pc.ok(&["game", "add", "Ember Qest"]);
+
+    // Not on a terminal and no --pick: nothing is chosen.
+    let err = pc.fails(&["saves", "detect", "Ember Qest", "--offline"]);
+    assert!(err.contains("--pick N"), "{err}");
+    assert!(pc.ok(&["game", "list"]).contains("not set"));
+
+    // An explicit --pick is used, with a reminder to check the preview.
+    let out = pc.ok(&["saves", "detect", "Ember Qest", "--offline", "--pick", "1"]);
+    assert!(out.contains("may be different games"), "{out}");
+    assert!(out.contains("is not an exact match"), "{out}");
+    assert!(
+        out.contains("Using the manifest entry \"Ember Quest\""),
+        "{out}"
+    );
+}
+
+#[test]
+fn detect_uses_an_exact_match_without_asking() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = device_with_fixture_manifest(dir.path());
+    pc.ok(&["game", "add", "Ember Quest"]);
+    let out = pc.ok(&["saves", "detect", "Ember Quest", "--offline"]);
+    assert!(!out.contains("not an exact match"), "{out}");
+    assert!(
+        out.contains("Using the manifest entry \"Ember Quest\""),
+        "{out}"
+    );
 }

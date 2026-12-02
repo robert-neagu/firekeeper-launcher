@@ -113,9 +113,20 @@ pub fn sandbox_cycle(args: SandboxArgs) -> Result<()> {
 
     let mut run = Runner::new(&home);
     let copy_args: Vec<String> = copies.iter().map(|c| c.display().to_string()).collect();
+    // Store bookkeeping files (`steam_autocloud.vdf`) are copied but never
+    // backed up, so the preview does not count them.
     let file_count: usize = copies
         .iter()
-        .map(|c| tree(c).map(|t| t.len()))
+        .map(|c| {
+            tree(c).map(|t| {
+                t.keys()
+                    .filter(|rel| {
+                        let name = rel.rsplit('/').next().unwrap_or_default();
+                        !firekeeper_saves::snapshot::is_store_metadata(name)
+                    })
+                    .count()
+            })
+        })
         .sum::<Result<_>>()?;
 
     run.step("add the game", &["game", "add", &title], |_| Ok(()));
