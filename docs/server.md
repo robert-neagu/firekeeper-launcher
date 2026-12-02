@@ -50,6 +50,8 @@ curl -fsS -X POST "$SERVER/api/v1/pair/start" -H "authorization: Bearer $SESSION
 # 2. On the device: pair with the code. The token goes into the OS keychain
 #    and config.toml is set to use the server (see docs/cli.md).
 firekeeper pair "$SERVER" 123456 --name "Steam Deck"
+#    A device without a keychain (Steam Deck in Game Mode) keeps it in a file:
+#    firekeeper pair "$SERVER" 123456 --name "Steam Deck" --token-file ~/.config/firekeeper/token.json
 
 # Owner: list and revoke devices.
 curl -fsS "$SERVER/api/v1/devices" -H "authorization: Bearer $SESSION"
@@ -62,7 +64,7 @@ The full API is described in [`schemas/openapi.yaml`](../schemas/openapi.yaml).
 
 ## HTTPS
 
-The server speaks plain HTTP and expects HTTPS from a reverse proxy or tunnel in front of it. Setup, owner login and pairing send secrets, so the server refuses them unless the proxy reports HTTPS with the `X-Forwarded-Proto: https` header. For testing on a trusted LAN only, start it with `--insecure-local` (or `FIREKEEPER_INSECURE_LOCAL=true`).
+The server speaks plain HTTP and expects HTTPS from a reverse proxy or tunnel in front of it. Setup, owner login and pairing send secrets, so the server refuses them unless the proxy reports HTTPS with the `X-Forwarded-Proto: https` header. For testing on a trusted LAN only, start it with `--insecure-local` (or `FIREKEEPER_INSECURE_LOCAL=true`). `firekeeper pair` has the matching rule: plain `http://` only to the same computer, or with `--insecure`.
 
 Check your proxy with:
 

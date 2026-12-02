@@ -325,3 +325,81 @@ fn pairing_leaves_an_existing_storage_section_alone() {
     assert!(config.starts_with(other), "{config}");
     assert!(config.contains("backend = \"server\""), "{config}");
 }
+
+#[test]
+fn a_token_file_replaces_the_keychain_and_says_so() {
+    let server = TestServer::start();
+    let dir = tempfile::tempdir().unwrap();
+    let deck = Device::new(dir.path(), "deck");
+    let token_file = dir.path().join("deck-secrets").join("token.json");
+    let token_arg = token_file.to_str().unwrap();
+
+    let out = deck.run(&[
+        "pair",
+        &server.url,
+        &server.code(),
+        "--name",
+        "deck",
+        "--token-file",
+        token_arg,
+    ]);
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(
+        stdout.contains(&format!("token is in {token_arg}")),
+        "{stdout}"
+    );
+    assert!(stderr.contains("not in the OS keychain"), "{stderr}");
+    // The token went to the chosen file, not the test hook's file.
+    assert!(read(&token_file).contains(&server.url));
+    assert!(!deck.home.join("tokens.json").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&token_file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let config = read(&deck.home.join("config.toml"));
+    assert!(config.contains("token_file = "), "{config}");
+
+    // Later commands read it from there, and say so each time.
+    let saves = dir.path().join("saves");
+    write(&saves.join("slot.sav"), "1");
+    deck.ok(&["game", "add", "Solo"]);
+    deck.ok(&["saves", "set", "Solo", saves.to_str().unwrap()]);
+    let out = deck.run(&["backup", "Solo"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("[storage] token_file"));
+}
+
+#[test]
+fn a_relative_token_file_in_config_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    fs::write(
+        pc.home.join("config.toml"),
+        "[storage]\nbackend = \"server\"\nurl = \"http://127.0.0.1:9\"\ntoken_file = \"token.json\"\n",
+    )
+    .unwrap();
+    let saves = dir.path().join("saves");
+    write(&saves.join("slot.sav"), "1");
+    pc.ok(&["game", "add", "Solo"]);
+    pc.ok(&["saves", "set", "Solo", saves.to_str().unwrap()]);
+    let err = pc.fails(&["backup", "Solo"]);
+    assert!(err.contains("must be an absolute path"), "{err}");
+}
+
+#[test]
+fn pairing_over_plain_http_to_another_host_needs_insecure() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    // Refused before anything is sent: 192.0.2.0/24 is a documentation
+    // range, and nothing is contacted.
+    let err = pc.fails(&["pair", "http://192.0.2.1:8080", "123456", "--dry-run"]);
+    assert!(err.contains("plain http://"), "{err}");
+    assert!(err.contains("--insecure"), "{err}");
+    assert!(!pc.home.join("config.toml").exists());
+}

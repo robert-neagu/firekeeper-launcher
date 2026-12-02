@@ -12,7 +12,7 @@ use firekeeper_storage_server::ServerStorage;
 use crate::config::{Config, StorageKind};
 use crate::library::{Library, LibraryGame, short_id};
 use crate::locations::Locations;
-use crate::tokens::token_store;
+use crate::tokens::TokenPlace;
 
 /// Shared state for one CLI run.
 pub struct App {
@@ -50,9 +50,11 @@ impl App {
                          `firekeeper pair <server url> <code>`"
                     );
                 };
-                let token = token_store()
-                    .load(url)
-                    .context("cannot read this device's token")?;
+                let place = TokenPlace::choose(self.config.token_file()?);
+                place.announce();
+                let token = place.store().load(url).with_context(|| {
+                    format!("cannot read this device's token from {}", place.describe())
+                })?;
                 let Some(token) = token else {
                     bail!(
                         "this device is not paired with {url}; ask the server owner for a \

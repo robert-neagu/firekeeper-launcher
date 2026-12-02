@@ -73,6 +73,14 @@ enum Command {
         /// The name this device gets on the server (default: its hostname).
         #[arg(long)]
         name: Option<String>,
+        /// Keep the device token in this file (owner-only) instead of the OS
+        /// keychain, for devices without one. Saved as [storage] token_file.
+        #[arg(long, value_name = "FILE")]
+        token_file: Option<PathBuf>,
+        /// Allow a plain http:// address that is not this computer. The
+        /// pairing code and token then travel unencrypted.
+        #[arg(long)]
+        insecure: bool,
         /// Check the server is reachable and show what would change, without
         /// using the code.
         #[arg(long)]
@@ -279,8 +287,18 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             url,
             code,
             name,
+            token_file,
+            insecure,
             dry_run,
-        } => commands::pair::pair(&mut app, &url, &code, name, dry_run).await,
+        } => {
+            let options = commands::pair::PairOptions {
+                name,
+                token_file,
+                insecure,
+                dry_run,
+            };
+            commands::pair::pair(&mut app, &url, &code, options).await
+        }
         Command::Undo {
             recovery,
             dry_run,

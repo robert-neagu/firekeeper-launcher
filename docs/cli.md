@@ -238,7 +238,7 @@ Dry run: nothing was deleted.
 
 With a [Firekeeper server](server.md), every PC backs up to and restores from the same place. Pair each PC once.
 
-### `pair <url> <code> [--name NAME] [--dry-run]`
+### `pair <url> <code> [--name NAME] [--token-file FILE] [--insecure] [--dry-run]`
 
 The server's owner starts pairing (see [the server guide](server.md#pair-a-device)) and gets a 6-digit code, valid for 10 minutes. On the PC:
 
@@ -256,6 +256,8 @@ config.toml now uses https://saves.example.com.
 
 - The device's name on the server defaults to its hostname; choose another with `--name`.
 - The token is kept in the OS keychain (Secret Service on Linux, Credential Manager on Windows), never in `config.toml`.
+- **No keychain?** A Steam Deck in Game Mode, for example, may have no unlocked keychain. Use `--token-file FILE` (an absolute path, such as `~/.config/firekeeper/token.json`) to keep the token in that file instead; it is saved as `[storage] token_file`. On Linux the file is readable by you only (mode 0600) and is set back to that whenever Firekeeper writes it; on Windows it inherits your user folder's permissions. Anyone who can read the file can use the token, so keep it out of shared and synced folders. Every command that uses it prints a note saying so.
+- **HTTPS only**, except to this computer: `http://` is accepted for `localhost`, `127.x.x.x` and `[::1]`. For any other plain `http://` address, `pair` refuses unless you add `--insecure`, and then prints a warning: the code and token cross the network unencrypted. The server has the same rule (`--insecure-local`).
 - `config.toml` gets `[storage] backend = "server"` and the `url`. If the file already has a `[storage]` section, it is left as it is and the lines to set are printed instead.
 - A dry run only checks that the server answers; the code stays unused.
 
@@ -282,6 +284,7 @@ With `--home DIR` or `FIREKEEPER_HOME=DIR`, everything goes under `DIR` instead.
 backend = "local"                 # "local" (default) or "server"
 path = "/mnt/backup/firekeeper"   # local: default <data folder>/storage
 # url = "https://saves.example.com"  # server: set by `firekeeper pair`
+# token_file = "/home/deck/.config/firekeeper/token.json"  # server: instead of the keychain
 
 [recovery]
 path = "/mnt/backup/recovery"     # default: <data folder>/recovery
