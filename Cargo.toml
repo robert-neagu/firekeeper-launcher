@@ -13,6 +13,7 @@ authors = ["Firekeeper Launcher contributors"]
 # Shared dependency versions. Crates opt in with `name.workspace = true`.
 [workspace.dependencies]
 argon2 = "0.5"
+async-compression = { version = "0.4", features = ["tokio", "zstd"] }
 axum = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http-body-util = "0.1"
