@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- `docs/testing/launch-real.md`: the checklist for trying `firekeeper launch`, the Wine helper handling and pending saves with Stardew Valley (native) and Peggle Deluxe (Proton) on one PC.
 - `saves preview` lists files left out by include/exclude patterns (`SkipReason::Excluded`): the first 20 by name, then a count.
 - `recovery.json` records the version a restore wrote (`RecoveryInfo.version`; absent for undos and older folders).
 - Scans skip game store bookkeeping files (Steam Cloud's `steam_autocloud.vdf`) as `SkipReason::StoreMetadata`, shown in `saves preview`; a restore never writes or removes them (`snapshot::is_store_metadata`).
