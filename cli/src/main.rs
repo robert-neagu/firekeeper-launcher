@@ -187,7 +187,7 @@ enum PendingCommand {
 #[derive(Debug, Subcommand)]
 enum GameCommand {
     /// Add a game to the library.
-    Add(commands::game::AddArgs),
+    Add(Box<commands::game::AddArgs>),
     /// List the games in the library.
     List,
     /// Remove a game from the library. Its backups and save files are not
@@ -298,7 +298,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     }
     let mut app = app::App::load(cli.home)?;
     match cli.command {
-        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, args),
+        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, *args),
         Command::Game(GameCommand::List) => commands::game::list(&app),
         Command::Game(GameCommand::Remove { game, dry_run }) => {
             commands::game::remove(&mut app, &game, dry_run)
