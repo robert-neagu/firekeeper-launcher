@@ -160,6 +160,39 @@ fn include_and_exclude_apply_relative_to_the_root() {
     s.exclude = vec![Glob::new("autosave*")];
     let report = run(&s, home.path());
     assert_eq!(listed(&report), [pair("<home>/saves", "slot1.sav")]);
+    let mut excluded: Vec<_> = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason == SkipReason::Excluded)
+        .map(|s| s.path.clone().unwrap())
+        .collect();
+    excluded.sort();
+    assert_eq!(
+        excluded,
+        [saves.join("autosave.sav"), saves.join("readme.txt")]
+    );
+}
+
+#[test]
+fn a_file_another_spec_path_brings_in_is_not_reported_as_excluded() {
+    let home = tempfile::tempdir().unwrap();
+    let saves = home.path().join("saves");
+    write(&saves.join("slot1.sav"), "1");
+    write(&saves.join("cfg").join("options.ini"), "o");
+    // `*.sav` leaves options.ini out of <home>/saves, but the second path
+    // brings it in; nothing is excluded twice either.
+    let mut s = spec(&["<home>/saves", "<home>/saves/cfg", "<home>/saves"]);
+    s.include = vec![Glob::new("*.sav"), Glob::new("options.ini")];
+    let report = run(&s, home.path());
+    assert_eq!(report.snapshot.files.len(), 2, "{:?}", listed(&report));
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|s| s.reason != SkipReason::Excluded),
+        "{:?}",
+        report.skipped
+    );
 }
 
 #[test]

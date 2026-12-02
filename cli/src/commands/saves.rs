@@ -166,6 +166,9 @@ fn not_applicable_line(count: usize) -> String {
     format!("{count} of them {verb} not apply on this device (another OS or no install folder).")
 }
 
+/// How many files excluded by a pattern `saves preview` lists by name.
+const MAX_EXCLUDED_SHOWN: usize = 20;
+
 /// `saves preview`.
 pub fn preview(app: &App, query: &str) -> Result<()> {
     let game = app.library.find(query)?;
@@ -185,7 +188,16 @@ pub fn preview(app: &App, query: &str) -> Result<()> {
         report.snapshot.files.len(),
         human_size(report.snapshot.total_size)
     );
+    let mut excluded_shown = 0;
+    let mut excluded_hidden = 0;
     for skipped in &report.skipped {
+        if skipped.reason == SkipReason::Excluded {
+            if excluded_shown == MAX_EXCLUDED_SHOWN {
+                excluded_hidden += 1;
+                continue;
+            }
+            excluded_shown += 1;
+        }
         let why = match &skipped.reason {
             SkipReason::NotApplicable => "does not apply on this device".to_owned(),
             SkipReason::Missing => "not found".to_owned(),
@@ -197,6 +209,7 @@ pub fn preview(app: &App, query: &str) -> Result<()> {
             SkipReason::StoreMetadata => {
                 "game store bookkeeping (Steam Cloud), not a save; never synced".to_owned()
             }
+            SkipReason::Excluded => "excluded by pattern".to_owned(),
             SkipReason::InvalidTemplate(err) => format!("invalid: {err}"),
             SkipReason::InvalidGlob(err) => format!("invalid pattern: {err}"),
         };
@@ -205,6 +218,9 @@ pub fn preview(app: &App, query: &str) -> Result<()> {
             .as_ref()
             .map_or_else(|| skipped.template.to_string(), |p| p.display().to_string());
         println!("  skipped {place}: {why}");
+    }
+    if excluded_hidden > 0 {
+        println!("  … and {excluded_hidden} more file(s) excluded by pattern");
     }
     if report.too_large {
         println!(

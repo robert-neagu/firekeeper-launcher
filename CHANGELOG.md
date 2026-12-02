@@ -10,6 +10,8 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 ### Added
 
 - `docs/testing/two-pc.md`: the checklist for Gate M2 by hand (home server behind Cloudflare Tunnel, two PCs, Peggle Deluxe), with hand backups first and how to choose which PC's progress wins.
+- `saves preview` lists files left out by include/exclude patterns (`SkipReason::Excluded`): the first 20 by name, then a count.
+- `recovery.json` records the version a restore wrote (`RecoveryInfo.version`; absent for undos and older folders).
 - Scans skip game store bookkeeping files (Steam Cloud's `steam_autocloud.vdf`) as `SkipReason::StoreMetadata`, shown in `saves preview`; a restore never writes or removes them (`snapshot::is_store_metadata`).
 - `firekeeper dev sandbox-cycle` (hidden): copies a game's save folders into a sandbox and runs the whole backup and restore cycle on the copies. `docs/testing/real-games.md`: the checklist for step 1.9.
 - Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
@@ -36,4 +38,5 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 ### Fixed
 
 - `saves detect`/`saves set`: "1 of them does not apply" (singular).
+- `undo` shows the short version ID, like the rest of the CLI.
 - `saves detect`: a similar-name match is no longer one keypress away. The list warns that similar names may be different games; after picking (no "Pick 1-1" with a single candidate) it shows the entry's save locations and asks for an explicit yes. `--pick N` skips the questions and prints a reminder to check the preview. Only `y`/`yes` confirms, so a stray pasted line cancels.
