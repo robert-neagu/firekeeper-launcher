@@ -13,7 +13,7 @@ Pick one game for each row, together with the maintainer:
 | Native PC game | `<xdgData>`/`<home>` on Linux, `<winAppData>`/`<winDocuments>` on Windows | Stardew Valley (Steam, native Linux) | `~/.config/StardewValley/Saves` |
 | Recomp or source port | `<root>` saves next to the executable (or its own data folder) | Sky Recomp | `~/.local/share/skyrecomp/save` |
 | Proton game (Linux) | paths inside a Proton prefix | Peggle Deluxe (Steam 3480) | `<prefix>/pfx/drive_c/ProgramData/Steam/Peggle/userdata` |
-| Manual-path game | `saves set` with include/exclude patterns | | |
+| Manual-path game | `saves set` with include/exclude patterns | Minecraft Java (official launcher), one world | `~/.minecraft/saves/Mundo nuevo` |
 
 ## Fast path: the sandbox cycle
 
@@ -85,3 +85,4 @@ Registry saves (`.reg` export under `<registry>`) are done together during this 
 | Stardew Valley (Steam) | Native PC game | `db6b3a0` | Linux | 16/16 PASS, originals unchanged | Exact manifest match (`<xdgConfig>/StardewValley/Saves`, `<winAppData>` skipped); an empty farm folder correctly lists nothing | `steam_autocloud.vdf` was backed up (now skipped as store bookkeeping); "1 of them do not apply" wording (fixed) |
 | Sky Recomp | Recomp | `db6b3a0` | Linux | 14/14 PASS, originals unchanged | Not in the manifest; `saves set` stored `<xdgData>/skyrecomp/save` (save, `skip.dat`, slot thumbnails, 407.7 KiB); the `--replace` guard worked | Detect offered a different game ("Sky Reaper", 88%) one keypress away; "Pick 1-1" with one choice; a pasted next line was read as the answer (all fixed: confirmation with save locations, see `docs/cli.md`) |
 | Peggle Deluxe (Steam 3480) | Proton | `3020da0` | Linux | 14/14 PASS, originals unchanged | No exact match: "Peggle Extreme" (90%, a different game) listed above "Peggle" (89%); the confirmation showed the locations before anything was set. `<winProgramData>/Steam/Peggle/userdata` resolved inside the prefix (5 files, 12.5 KiB); the `PopCap Games` location was skipped as not found; the sound cache was left out | None |
+| Minecraft Java, world "Mundo nuevo" (13 MB, name with a space) | Manual path | `3020da0` | Linux | 14/14 PASS; manual cycle with `--exclude session.lock --exclude '*_old'` also correct: the edit to an excluded file was not backed up, restore planned only the marker removal and left the excluded file untouched, undo brought the marker back | `<home>/.minecraft/saves/Mundo nuevo` plus both excludes; 35 files, 12.3 MiB, newer world layout found | Suggestions: preview should list excluded files; undo prints the full version ID instead of the short one |
