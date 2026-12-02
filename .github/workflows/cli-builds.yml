@@ -1,0 +1,92 @@
+# Release builds of the `firekeeper` CLI, kept as workflow artifacts for
+# testing on real machines. This workflow never creates a GitHub release,
+# never tags and never publishes anything: downloads are only the run's
+# artifacts, which expire.
+
+name: CLI builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - ".github/workflows/cli-builds.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - name: Windows x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked -p firekeeper-cli --target ${{ matrix.target }}
+      - name: Name the package
+        id: name
+        shell: bash
+        run: |
+          # The workspace version, from [workspace.package] in Cargo.toml.
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test -n "$version"
+          echo "stem=firekeeper-${version}-${GITHUB_SHA::8}-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+      - name: Package (Linux)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          stem=${{ steps.name.outputs.stem }}
+          mkdir -p "dist/$stem"
+          cp target/${{ matrix.target }}/release/firekeeper "dist/$stem/"
+          cp LICENSE README.md "dist/$stem/"
+          cp docs/cli.md "dist/$stem/CLI.md"
+          tar -C dist -czf "dist/$stem.tar.gz" "$stem"
+          "dist/$stem/firekeeper" --version
+          (cd dist && sha256sum "$stem.tar.gz" > "$stem.tar.gz.sha256")
+      - name: Package (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $stem = "${{ steps.name.outputs.stem }}"
+          New-Item -ItemType Directory -Force "dist/$stem" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/firekeeper.exe" "dist/$stem/"
+          Copy-Item LICENSE, README.md "dist/$stem/"
+          Copy-Item docs/cli.md "dist/$stem/CLI.md"
+          & "dist/$stem/firekeeper.exe" --version
+          Compress-Archive -Path "dist/$stem" -DestinationPath "dist/$stem.zip"
+          $hash = (Get-FileHash "dist/$stem.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $stem.zip" | Out-File -Encoding ascii "dist/$stem.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.stem }}
+          path: |
+            dist/*.${{ matrix.archive }}
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 30

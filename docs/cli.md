@@ -34,6 +34,8 @@ $ firekeeper restore "Lantern Keeper" d9780160 --dry-run
 $ firekeeper restore "Lantern Keeper" d9780160
 ```
 
+**Getting it.** Until there are releases, build it with `cargo build --release -p firekeeper-cli`, or download a test build: every push to `main` builds a Linux x86_64 `.tar.gz` and a Windows `.zip` (each with a `.sha256`), kept for 30 days under the repository's Actions → *CLI builds* → the run → Artifacts. These are test builds, not releases.
+
 **Trying it out?** Set `FIREKEEPER_HOME` to a temporary folder so the library, settings and backups go there instead of your real data folders:
 
 ```sh
