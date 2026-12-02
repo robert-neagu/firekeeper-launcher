@@ -99,6 +99,9 @@ pub enum SkipReason {
     /// A temporary file Firekeeper left behind (for example when a restore
     /// was killed). Never synced; the next restore removes it.
     FirekeeperTemp,
+    /// A file a game store keeps for its own cloud sync, such as Steam's
+    /// `steam_autocloud.vdf`. Not a save, so never synced or restored.
+    StoreMetadata,
 }
 
 /// Something the scan did not include, for the preview.
@@ -390,6 +393,14 @@ impl Scanner<'_> {
             self.skip(root, Some(path.to_path_buf()), SkipReason::FirekeeperTemp);
             return Ok(());
         }
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_store_metadata)
+        {
+            self.skip(root, Some(path.to_path_buf()), SkipReason::StoreMetadata);
+            return Ok(());
+        }
         let relative = relative_string(base_dir, path)?;
         if !self.filter.matches(&relative) || self.seen.contains(path) {
             return Ok(());
@@ -527,6 +538,18 @@ pub fn is_firekeeper_temp(name: &str) -> bool {
     name.starts_with(".firekeeper-") && name.ends_with(".tmp")
 }
 
+/// Whether `name` is a file a game store keeps next to save files for its
+/// own cloud sync (Steam's `steam_autocloud.vdf`, any case). It is not a
+/// save: scans skip it and a restore never writes it.
+pub fn is_store_metadata(name: &str) -> bool {
+    STORE_METADATA
+        .iter()
+        .any(|known| name.eq_ignore_ascii_case(known))
+}
+
+/// File names of store bookkeeping files, see [`is_store_metadata`].
+const STORE_METADATA: &[&str] = &["steam_autocloud.vdf"];
+
 /// Whether scanning `spec` on this device could include the file at
 /// `target`: it lies under one of the spec's paths, matches that path's
 /// pattern, and passes the include and exclude filter.
@@ -534,11 +557,11 @@ pub fn is_firekeeper_temp(name: &str) -> bool {
 /// Restore uses this so a version can never write outside the game's save
 /// locations.
 pub fn covers(spec: &SaveSpec, filter: &SaveFilter, ctx: &PathContext, target: &Path) -> bool {
-    let is_temp = target
+    let skipped_name = target
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(is_firekeeper_temp);
-    !is_temp
+        .is_some_and(|n| is_firekeeper_temp(n) || is_store_metadata(n));
+    !skipped_name
         && spec
             .paths
             .iter()
