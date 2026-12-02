@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- `docs/testing/two-pc.md`: the checklist for Gate M2 by hand (home server behind Cloudflare Tunnel, two PCs, Peggle Deluxe), with hand backups first and how to choose which PC's progress wins.
 - Scans skip game store bookkeeping files (Steam Cloud's `steam_autocloud.vdf`) as `SkipReason::StoreMetadata`, shown in `saves preview`; a restore never writes or removes them (`snapshot::is_store_metadata`).
 - `firekeeper dev sandbox-cycle` (hidden): copies a game's save folders into a sandbox and runs the whole backup and restore cycle on the copies. `docs/testing/real-games.md`: the checklist for step 1.9.
 - Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
