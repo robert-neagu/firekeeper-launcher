@@ -509,3 +509,59 @@ fn retention_settings_are_checked() {
     fs::write(pc.home.join("config.toml"), "[retention]\nkeep_last = -1\n").unwrap();
     assert!(pc.fails(&["prune"]).contains("config.toml"));
 }
+
+#[test]
+fn sandbox_cycle_never_writes_to_the_real_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    let real = dir.path().join("real");
+    write(
+        &real.join("Saves").join("slot1").join("save.dat"),
+        "level 3",
+    );
+    write(&real.join("Saves").join("options.ini"), "volume 5");
+    write(&real.join("profile.sav"), "profile");
+    let sandbox = dir.path().join("sandbox");
+    fs::create_dir_all(&sandbox).unwrap();
+
+    let out = pc.ok(&[
+        "dev",
+        "sandbox-cycle",
+        real.join("Saves").to_str().unwrap(),
+        real.join("profile.sav").to_str().unwrap(),
+        "--title",
+        "Fake Game",
+        "--sandbox",
+        sandbox.to_str().unwrap(),
+    ]);
+    assert!(out.contains("All 14 steps passed"), "{out}");
+    assert!(!out.contains("FAIL"), "{out}");
+
+    // The originals are untouched, the sandbox is gone, and the user's own
+    // home (FIREKEEPER_HOME) was never used.
+    assert_eq!(
+        read(&real.join("Saves").join("slot1").join("save.dat")),
+        "level 3"
+    );
+    assert_eq!(read(&real.join("profile.sav")), "profile");
+    assert!(
+        !real
+            .join("Saves")
+            .join("firekeeper-sandbox-marker.txt")
+            .exists()
+    );
+    assert_eq!(fs::read_dir(&sandbox).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&pc.home).unwrap().count(), 0);
+}
+
+#[test]
+fn sandbox_cycle_rejects_missing_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Device::new(dir.path(), "pc");
+    let err = pc.fails(&[
+        "dev",
+        "sandbox-cycle",
+        dir.path().join("nope").to_str().unwrap(),
+    ]);
+    assert!(err.contains("does not exist"), "{err}");
+}
