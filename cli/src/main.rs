@@ -77,6 +77,9 @@ enum Command {
     },
     /// Pin a version so it is never cleaned up.
     Pin(VersionArgs),
+    /// Developer tools.
+    #[command(subcommand, hide = true)]
+    Dev(DevCommand),
     /// Delete old versions and recovery folders, as set in config.toml.
     /// Pinned versions and the latest version are always kept.
     Prune {
@@ -116,6 +119,13 @@ enum GameCommand {
         #[arg(long)]
         dry_run: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum DevCommand {
+    /// Copy a game's save folders into a sandbox and run the whole backup
+    /// and restore cycle on the copies. The originals are only read.
+    SandboxCycle(commands::dev::SandboxArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -180,6 +190,11 @@ fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
+    // Developer tools run before the config and library are loaded, so they
+    // never read or write the real ones.
+    if let Command::Dev(DevCommand::SandboxCycle(args)) = cli.command {
+        return commands::dev::sandbox_cycle(args);
+    }
     let mut app = app::App::load(cli.home)?;
     match cli.command {
         Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, args),
@@ -228,6 +243,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Prune { game, dry_run } => {
             commands::sync::prune(&app, game.as_deref(), dry_run).await
         }
+        Command::Dev(_) => unreachable!("handled above"),
         Command::Pin(args) => {
             commands::sync::set_pinned(&app, &args.game, &args.version, true).await
         }
