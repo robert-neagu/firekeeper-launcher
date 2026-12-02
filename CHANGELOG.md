@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- `docs/testing/two-pc.md`: the checklist for Gate M2 by hand (home server behind Cloudflare Tunnel, two PCs, Peggle Deluxe), with hand backups first and how to choose which PC's progress wins.
 - `saves preview` lists files left out by include/exclude patterns (`SkipReason::Excluded`): the first 20 by name, then a count.
 - `recovery.json` records the version a restore wrote (`RecoveryInfo.version`; absent for undos and older folders).
 - Scans skip game store bookkeeping files (Steam Cloud's `steam_autocloud.vdf`) as `SkipReason::StoreMetadata`, shown in `saves preview`; a restore never writes or removes them (`snapshot::is_store_metadata`).
