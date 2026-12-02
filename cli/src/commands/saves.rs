@@ -1,6 +1,5 @@
 //! `firekeeper saves …`
 
-use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -78,7 +77,7 @@ const PICK_HINT: &str = "to choose without a prompt, use --pick N";
 fn choose(candidates: &[Candidate], pick: Option<usize>) -> Result<String> {
     let choice = match pick {
         Some(n) => n,
-        None if !std::io::stdin().is_terminal() => bail!("choose one with --pick N"),
+        None if !crate::prompt::interactive() => bail!("choose one with --pick N"),
         None if candidates.len() == 1 => 1,
         None => prompt::ask_number(candidates.len(), PICK_HINT)?,
     };

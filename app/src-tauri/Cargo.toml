@@ -1,0 +1,32 @@
+[package]
+name = "firekeeper-app"
+description = "The Firekeeper Launcher desktop app."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+
+# A workspace of its own: building the app needs WebKitGTK on Linux, which
+# the CLI, server and libraries must not need. See app/README.md.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+firekeeper-cli = { path = "../../cli" }
+firekeeper-core = { path = "../../crates/core" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["rt", "time"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

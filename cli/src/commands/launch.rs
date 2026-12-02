@@ -27,8 +27,6 @@ use firekeeper_core::{LaunchSpec, Runner, RunnerConfig};
 use firekeeper_launcher::{NativeRunner, ProtonRunner, WineRunner};
 use firekeeper_saves::snapshot::diff;
 
-use std::io::IsTerminal;
-
 use crate::app::{App, short_version};
 use crate::commands::pending::{Choice, Outcome, apply, running_marker};
 use crate::commands::sync;
@@ -311,7 +309,7 @@ fn choose(game: &LibraryGame, found: &Compare, given: Option<Choice>) -> Result<
         "{:?} has a pending save: its files on this PC changed outside Firekeeper{newer}.",
         game.game.title
     );
-    if !std::io::stdin().is_terminal() {
+    if !crate::prompt::interactive() {
         println!(
             "No terminal to ask on, so playing anyway, which keeps both. Decide later with \
              `firekeeper pending`."

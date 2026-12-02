@@ -1,7 +1,6 @@
 //! `firekeeper backup`, `restore`, `undo`, `history`, `pin` and `unpin`.
 
 use std::collections::HashSet;
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -237,7 +236,7 @@ pub async fn restore(
         return Ok(None);
     }
     if !lost.is_empty() && !yes {
-        if !std::io::stdin().is_terminal() {
+        if !crate::prompt::interactive() {
             bail!(
                 "not restoring over changes that were never backed up; rerun with --yes to confirm"
             );

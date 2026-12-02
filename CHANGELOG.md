@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) Desktop app scaffold in `app/`: Tauri 2 with SvelteKit, deliberately unstyled; Tauri commands for listing and adding games, setting save locations, launch, backup, restore, history and pending saves, over the CLI code (`firekeeper-cli` now also builds as a library). `prompt::disable()` for callers without a terminal. CI builds the app on Linux and Windows.
 - (Draft) Pending saves: `firekeeper pending`, `pending resolve <game> overwrite-cloud|overwrite-local|keep-both|cancel`, `firekeeper watch [--interval] [--once]`, and `launch --pending <choice>`; launching with a pending save asks first, or keeps both without a terminal. Library games record `local_state`; `restore` in the CLI returns its recovery folder. `firekeeper_launcher::process_exists`.
 - (Draft) `firekeeper launch <game> [--offline] [--dry-run] [-- args]`: restores a newer backup first, stops if both sides changed, starts the game with its runner, waits for the whole process tree, then backs up. Plays offline when the server cannot be reached. `--exe` is now used.
 - (Draft) Soft locks: `POST`/`DELETE /api/v1/games/{game}/lock` on the server (in memory, 12-hour staleness, never refusing) and `ServerStorage::take_lock`/`release_lock` in the client.
