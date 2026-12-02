@@ -17,6 +17,7 @@ use serde_json::json;
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::auth::{Auth, AuthError};
+use crate::locks::Locks;
 
 /// Largest JSON body accepted (a commit with a very large file list).
 const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
@@ -30,6 +31,8 @@ pub struct AppState {
     pub auth: Arc<Auth>,
     /// Allow setup, login and pairing over plain HTTP (LAN testing only).
     pub insecure_local: bool,
+    /// Which device is playing which game.
+    pub locks: Arc<Locks>,
 }
 
 /// An error response: `{"error": code, "message": text}` plus extra fields.
@@ -126,6 +129,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/games/{game}/head", get(head))
         .route("/api/v1/games/{game}/versions", get(versions))
         .route("/api/v1/games/{game}/commit", post(commit))
+        .route(
+            "/api/v1/games/{game}/lock",
+            post(take_lock).delete(release_lock),
+        )
         .route(
             "/api/v1/games/{game}/versions/{version}",
             delete(delete_version),
@@ -296,6 +303,43 @@ async fn head(
     require_device(&state, &headers).await?;
     let game: GameId = parse(&game, "game id")?;
     Ok(Json(state.storage.head(game).await?))
+}
+
+/// Takes the game's soft lock for this device; names the device that held
+/// it, if any, so the client can warn. Never refuses.
+async fn take_lock(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(game): Path<String>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let device = require_device(&state, &headers).await?;
+    let game: GameId = parse(&game, "game id")?;
+    let other = match state.locks.take(game, device) {
+        None => serde_json::Value::Null,
+        Some(holder) => {
+            let name = state
+                .auth
+                .devices()
+                .await?
+                .into_iter()
+                .find(|d| d.device.id == holder.device)
+                .map(|d| d.device.name);
+            json!({ "device": holder.device, "name": name, "since": holder.since })
+        }
+    };
+    Ok(Json(json!({ "other": other })))
+}
+
+/// Releases the game's soft lock if this device holds it.
+async fn release_lock(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(game): Path<String>,
+) -> ApiResult<StatusCode> {
+    let device = require_device(&state, &headers).await?;
+    let game: GameId = parse(&game, "game id")?;
+    state.locks.release(game, device);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn versions(
