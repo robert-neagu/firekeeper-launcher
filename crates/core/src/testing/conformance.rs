@@ -9,7 +9,9 @@
 //! ```
 //!
 //! `make` returns a fresh, empty backend and a guard kept alive for the test
-//! (for example its temporary folder; use `()` if none). The backend must
+//! (for example its temporary folder; use `()` if none). For a backend that
+//! is created asynchronously, write `storage_conformance!(async make)` with
+//! an `async fn make()`. The backend must
 //! use a zero grace period for unreferenced blobs. The calling crate needs
 //! `tokio` with the `macros` and `rt` features in its dev-dependencies.
 
@@ -87,6 +89,23 @@ async fn version_ids(backend: &dyn StorageBackend, game: GameId) -> Vec<VersionI
         .iter()
         .map(|v| v.id)
         .collect()
+}
+
+/// Asserts two versions are equal except for `device`, which a backend may
+/// set to the device it authenticated (see [`StorageBackend::commit`]).
+fn assert_same(got: Option<&SaveVersion>, want: Option<&SaveVersion>) {
+    let strip = |v: Option<&SaveVersion>| {
+        v.map(|v| SaveVersion {
+            device: DeviceId::from_uuid(uuid_nil()),
+            ..v.clone()
+        })
+    };
+    assert_eq!(strip(got), strip(want));
+}
+
+/// The all-zero UUID, used to blank out device IDs before comparing.
+fn uuid_nil() -> uuid::Uuid {
+    uuid::Uuid::nil()
 }
 
 /// A game with no versions has no head and an empty history.
@@ -168,7 +187,7 @@ pub async fn commits_build_a_history(backend: &dyn StorageBackend) {
     let game = GameId::generate();
     let versions = chain(backend, game, 3).await;
     let head = backend.head(game).await.unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(head.as_ref(), versions.last());
+    assert_same(head.as_ref(), versions.last());
     let newest_first: Vec<_> = versions.iter().rev().map(|v| v.id).collect();
     assert_eq!(version_ids(backend, game).await, newest_first);
 }
@@ -181,7 +200,10 @@ pub async fn versions_round_trip(backend: &dyn StorageBackend) {
         .list_versions(game)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(listed, versions);
+    assert_eq!(listed.len(), versions.len());
+    for (got, want) in listed.iter().zip(&versions) {
+        assert_same(Some(got), Some(want));
+    }
 }
 
 /// A commit whose blobs are not all uploaded fails with `MissingBlobs`
@@ -213,14 +235,20 @@ pub async fn stale_parent_is_a_conflict(backend: &dyn StorageBackend) {
         .commit(stale)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(outcome, CommitOutcome::Conflict { head: head.clone() });
+    match outcome {
+        CommitOutcome::Conflict { head: got } => assert_same(Some(&got), Some(head)),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
 
     let no_parent = version(game, None, vec![]);
     let outcome = backend
         .commit(no_parent)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(outcome, CommitOutcome::Conflict { head: head.clone() });
+    match outcome {
+        CommitOutcome::Conflict { head: got } => assert_same(Some(&got), Some(head)),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
 
     assert_eq!(
         backend.head(game).await.ok().flatten().map(|v| v.id),
@@ -360,8 +388,8 @@ pub async fn shared_blobs_survive_cleanup(backend: &dyn StorageBackend) {
 /// [module documentation](crate::testing::conformance).
 #[macro_export]
 macro_rules! storage_conformance {
-    ($make:path) => {
-        $crate::storage_conformance!(@tests $make;
+    (async $make:path) => {
+        $crate::storage_conformance!(@tests (async $make);
             empty_game_has_no_history,
             blobs_round_trip,
             large_blobs_round_trip,
@@ -380,7 +408,36 @@ macro_rules! storage_conformance {
             shared_blobs_survive_cleanup,
         );
     };
-    (@tests $make:path; $($check:ident),* $(,)?) => {
+    ($make:path) => {
+        $crate::storage_conformance!(@tests ($make);
+            empty_game_has_no_history,
+            blobs_round_trip,
+            large_blobs_round_trip,
+            put_blob_is_idempotent,
+            put_blob_rejects_a_hash_mismatch,
+            get_missing_blob_is_not_found,
+            commits_build_a_history,
+            versions_round_trip,
+            commit_requires_every_blob,
+            stale_parent_is_a_conflict,
+            first_commit_with_a_parent_is_invalid,
+            games_are_independent,
+            pinning_is_stored,
+            delete_version_follows_the_rules,
+            unreferenced_blobs_are_removed,
+            shared_blobs_survive_cleanup,
+        );
+    };
+    (@tests (async $make:path); $($check:ident),* $(,)?) => {
+        $(
+            #[tokio::test]
+            async fn $check() {
+                let (backend, _guard) = $make().await;
+                $crate::testing::conformance::$check(&backend).await;
+            }
+        )*
+    };
+    (@tests ($make:path); $($check:ident),* $(,)?) => {
         $(
             #[tokio::test]
             async fn $check() {

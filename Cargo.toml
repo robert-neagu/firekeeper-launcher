@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["cli", "crates/core", "crates/saves", "crates/storage-local"]
+members = ["cli", "crates/core", "crates/saves", "crates/storage-local", "server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,16 @@ authors = ["Firekeeper Launcher contributors"]
 
 # Shared dependency versions. Crates opt in with `name.workspace = true`.
 [workspace.dependencies]
+argon2 = "0.5"
+axum = "0.8"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http-body-util = "0.1"
+rand_core = { version = "0.6", features = ["getrandom"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 toml = "1"
@@ -42,3 +52,10 @@ missing_docs = "warn"
 # Library code must not panic on errors; tests are allowed to (see clippy.toml).
 unwrap_used = "warn"
 expect_used = "warn"
+
+# Hashing is very slow without optimisation; keep tests and debug runs fast.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
