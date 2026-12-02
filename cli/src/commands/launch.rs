@@ -11,6 +11,10 @@
 //!
 //! If the server cannot be reached (or with `--offline`), the game starts
 //! anyway and the backup waits: the next `launch` or `backup` uploads it.
+//!
+//! With a server, the game's soft lock is taken while it runs. If another
+//! device holds it, the user is warned, but the game still starts: that
+//! device may have crashed.
 
 use std::collections::BTreeMap;
 
@@ -77,11 +81,23 @@ pub async fn launch(app: &mut App, query: &str, options: LaunchOptions) -> Resul
         return Ok(());
     }
 
+    let lock = if synced && !offline {
+        take_lock(app, &game).await
+    } else {
+        None
+    };
     println!("Starting {title}. Keep this window open: the saves are backed up when it exits.");
-    let running = runner
-        .launch(&spec)
-        .with_context(|| format!("cannot start {}", spec.executable.display()))?;
-    let exit = running.wait().await?;
+    let exit = match runner.launch(&spec) {
+        Ok(running) => running.wait().await,
+        Err(err) => Err(err),
+    };
+    let exit = match exit {
+        Ok(exit) => exit,
+        Err(err) => {
+            release_lock(lock, &game).await;
+            return Err(err).with_context(|| format!("cannot run {}", spec.executable.display()));
+        }
+    };
     match exit.code {
         Some(code) => println!("{title} exited (code {code})."),
         None => println!("{title} exited."),
@@ -97,7 +113,48 @@ pub async fn launch(app: &mut App, query: &str, options: LaunchOptions) -> Resul
         );
         return Ok(());
     }
-    after_exit(app, query, offline).await
+    let result = after_exit(app, query, offline).await;
+    release_lock(lock, &game).await;
+    result
+}
+
+/// Takes the game's soft lock on the server, warning if another device
+/// holds it. Never stops the launch: on any error there is just no lock.
+async fn take_lock(
+    app: &App,
+    game: &LibraryGame,
+) -> Option<firekeeper_storage_server::ServerStorage> {
+    let server = app.server().ok().flatten()?;
+    match server.take_lock(game.game.id).await {
+        Ok(None) => {}
+        Ok(Some(other)) => {
+            let who = other
+                .name
+                .map(|name| format!("{name:?}"))
+                .unwrap_or_else(|| "another device".to_owned());
+            eprintln!(
+                "Warning: {who} started {:?} at {} and has not reported that it stopped. If it \
+                 is still playing there, quit it first, or the two sessions' saves will \
+                 conflict. Starting anyway, in case that device crashed.",
+                game.game.title, other.since
+            );
+        }
+        // A server without locks, or a hiccup: play without one.
+        Err(_) => return None,
+    }
+    Some(server)
+}
+
+/// Releases a lock taken by [`take_lock`].
+async fn release_lock(
+    server: Option<firekeeper_storage_server::ServerStorage>,
+    game: &LibraryGame,
+) {
+    if let Some(server) = server {
+        // If this fails, the lock goes stale on its own after 12 hours;
+        // until then another device only gets a warning.
+        let _ = server.release_lock(game.game.id).await;
+    }
 }
 
 /// The launch description for a library game.

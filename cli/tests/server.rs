@@ -457,7 +457,7 @@ fn launch_syncs_through_the_server() {
             root.join("saves").to_str().unwrap(),
         ]);
     }
-    let launch = |device: &Device, name: &str, text: &str| -> String {
+    let launch = |device: &Device, name: &str, text: &str| -> (String, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_firekeeper"))
             .args([
                 "launch",
@@ -486,9 +486,36 @@ fn launch_syncs_through_the_server() {
             String::from_utf8_lossy(&out.stderr)
         );
         assert!(stdout.contains("Backed up as version"), "{stdout}");
-        read(&dir.path().join(format!("{name}-seen.txt")))
+        (
+            read(&dir.path().join(format!("{name}-seen.txt"))),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
     };
-    assert_eq!(launch(&devices[0], "pc", "pc 1"), "<none>");
-    assert_eq!(launch(&devices[1], "laptop", "laptop 2"), "pc 1");
-    assert_eq!(launch(&devices[0], "pc", "pc 3"), "laptop 2");
+    let (seen, stderr) = launch(&devices[0], "pc", "pc 1");
+    assert_eq!(seen, "<none>");
+    assert!(!stderr.contains("Warning"), "{stderr}");
+    assert_eq!(launch(&devices[1], "laptop", "laptop 2").0, "pc 1");
+
+    // The laptop says it is playing (or crashed while playing): the PC is
+    // warned but still plays, and releases its own lock afterwards.
+    let tokens: Value = serde_json::from_str(&read(&devices[1].home.join("tokens.json"))).unwrap();
+    let laptop_token = tokens[&server.url].as_str().unwrap();
+    let game = id.unwrap();
+    let lock = server.call(
+        "POST",
+        &format!("games/{game}/lock"),
+        Some(laptop_token),
+        json!({}),
+    );
+    assert!(lock["other"].is_null(), "{lock}");
+    let (seen, stderr) = launch(&devices[0], "pc", "pc 3");
+    assert_eq!(seen, "laptop 2");
+    assert!(stderr.contains("Warning: \"laptop\" started"), "{stderr}");
+    let lock = server.call(
+        "POST",
+        &format!("games/{game}/lock"),
+        Some(laptop_token),
+        json!({}),
+    );
+    assert!(lock["other"].is_null(), "the PC kept its lock: {lock}");
 }

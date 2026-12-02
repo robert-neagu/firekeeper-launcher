@@ -239,6 +239,8 @@ Lantern Keeper exited (code 0).
 Backed up as version 7c1e9a02.
 ```
 
+**Another PC playing.** With a server, `launch` marks the game as being played on this PC until the backup is done. If another PC is marked as playing it, you get a warning naming that PC, and the game starts anyway: that PC may have crashed. Quit the game there first if it is really running, or both sessions' saves will conflict.
+
 **Offline.** If the server cannot be reached, the game starts anyway ("Playing offline") and the backup is tried again when it exits; if the server is still away, the saves stay on this PC and the next `launch` or `backup` uploads them. `--offline` skips the server entirely, before and after.
 
 Arguments after `--` go to the game. `--dry-run` shows what would be restored and what would be started, without doing either. A game without save locations still launches, without syncing.
