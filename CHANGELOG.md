@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- Scans skip game store bookkeeping files (Steam Cloud's `steam_autocloud.vdf`) as `SkipReason::StoreMetadata`, shown in `saves preview`; a restore never writes or removes them (`snapshot::is_store_metadata`).
 - `firekeeper dev sandbox-cycle` (hidden): copies a game's save folders into a sandbox and runs the whole backup and restore cycle on the copies. `docs/testing/real-games.md`: the checklist for step 1.9.
 - Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
 - Retention: `firekeeper prune [game] [--dry-run]` deletes old versions and recovery folders per `[retention]` and `[recovery]` in `config.toml` (`saves::retention`).
@@ -30,3 +31,8 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 - `Event` and `SyncResult` are `#[non_exhaustive]`, so new events can be added without a breaking change.
 - Module traits `StorageBackend`, `SaveLocator`, `CatalogSource` and `Runner`, the `Registry`, the `EventBus` and in-memory fakes in `firekeeper_core::testing` (feature `testing`).
 - CI on GitHub Actions: formatting, clippy and tests on Linux and Windows, plus a minimum-Rust-version check.
+
+### Fixed
+
+- `saves detect`/`saves set`: "1 of them does not apply" (singular).
+- `saves detect`: a similar-name match is no longer one keypress away. The list warns that similar names may be different games; after picking (no "Pick 1-1" with a single candidate) it shows the entry's save locations and asks for an explicit yes. `--pick N` skips the questions and prints a reminder to check the preview. Only `y`/`yes` confirms, so a stray pasted line cancels.

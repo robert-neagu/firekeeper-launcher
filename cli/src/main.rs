@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod library;
 mod locations;
+mod prompt;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
