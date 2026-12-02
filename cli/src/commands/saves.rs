@@ -1,16 +1,17 @@
 //! `firekeeper saves …`
 
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use firekeeper_core::{Glob, SaveSpec, Timestamp};
 use firekeeper_saves::manifest::cache::{MANIFEST_URL, ManifestCache, RefreshOutcome};
-use firekeeper_saves::manifest::{Manifest, ManifestMatch};
+use firekeeper_saves::manifest::{Candidate, Manifest, ManifestMatch};
 use firekeeper_saves::manual::spec_from_selection;
 use firekeeper_saves::snapshot::{ScanOptions, SkipReason, scan};
 
 use crate::app::{App, absolute, human_size, path_context};
+use crate::prompt;
 
 /// `saves detect`.
 pub async fn detect(
@@ -30,43 +31,60 @@ pub async fn detect(
     let title = game.game.title.clone();
     let manifest = load_manifest(app, offline).await?;
 
-    let name = match manifest.lookup(&title) {
-        ManifestMatch::Exact { name } => name,
+    let (name, exact) = match manifest.lookup(&title) {
+        ManifestMatch::Exact { name } => (name, true),
         ManifestMatch::NoMatch => {
             bail!("{title:?} is not in the manifest; choose folders with `firekeeper saves set`")
         }
         ManifestMatch::Fuzzy { candidates } => {
-            println!("No exact match for {title:?}. Similar games:");
+            println!(
+                "No exact match for {title:?}. These names are only similar and may be \
+                 different games:"
+            );
             for (i, c) in candidates.iter().enumerate() {
                 println!("  {}. {} ({:.0}% similar)", i + 1, c.name, c.score * 100.0);
             }
-            let choice = match pick {
-                Some(n) => n,
-                None if std::io::stdin().is_terminal() => ask_number(candidates.len())?,
-                None => bail!("choose one with --pick N"),
-            };
-            match candidates.get(choice.wrapping_sub(1)) {
-                Some(c) => c.name.clone(),
-                None => bail!("--pick must be between 1 and {}", candidates.len()),
-            }
+            (choose(&candidates, pick)?, false)
         }
     };
     let Some(spec) = manifest.save_spec(&name) else {
         bail!("the manifest knows {name:?} but lists no save locations Firekeeper can use");
     };
+    if !exact {
+        if pick.is_some() {
+            println!(
+                "Note: {name:?} is not an exact match for {title:?}. \
+                 Check `firekeeper saves preview` before backing up."
+            );
+        } else {
+            println!("Save locations of {name:?}:");
+            for template in &spec.paths {
+                println!("  {template}");
+            }
+            if !prompt::confirm(&format!("Use these for {title:?}?"))? {
+                bail!("cancelled; nothing was changed ({PICK_HINT})");
+            }
+        }
+    }
     println!("Using the manifest entry {name:?}.");
     store_spec(app, query, spec)
 }
 
-/// Asks for a number from 1 to `max`; 0 or an empty line cancels.
-fn ask_number(max: usize) -> Result<usize> {
-    print!("Pick 1-{max} (Enter to cancel): ");
-    std::io::stdout().flush()?;
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    match line.trim().parse::<usize>() {
-        Ok(n) if (1..=max).contains(&n) => Ok(n),
-        _ => bail!("cancelled; nothing was changed"),
+/// How to choose a candidate without being asked.
+const PICK_HINT: &str = "to choose without a prompt, use --pick N";
+
+/// Picks a fuzzy candidate: `--pick`, else asks on a terminal. With one
+/// candidate there is nothing to pick; the caller still asks to confirm.
+fn choose(candidates: &[Candidate], pick: Option<usize>) -> Result<String> {
+    let choice = match pick {
+        Some(n) => n,
+        None if !std::io::stdin().is_terminal() => bail!("choose one with --pick N"),
+        None if candidates.len() == 1 => 1,
+        None => prompt::ask_number(candidates.len(), PICK_HINT)?,
+    };
+    match candidates.get(choice.wrapping_sub(1)) {
+        Some(c) => Ok(c.name.clone()),
+        None => bail!("--pick must be between 1 and {}", candidates.len()),
     }
 }
 

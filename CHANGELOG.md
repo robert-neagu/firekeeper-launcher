@@ -35,3 +35,4 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 ### Fixed
 
 - `saves detect`/`saves set`: "1 of them does not apply" (singular).
+- `saves detect`: a similar-name match is no longer one keypress away. The list warns that similar names may be different games; after picking (no "Pick 1-1" with a single candidate) it shows the entry's save locations and asks for an explicit yes. `--pick N` skips the questions and prints a reminder to check the preview. Only `y`/`yes` confirms, so a stray pasted line cancels.
