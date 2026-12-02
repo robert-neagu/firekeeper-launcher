@@ -1,0 +1,18 @@
+[package]
+name = "firekeeper-steam"
+description = "Add Firekeeper Launcher games to Steam as non-Steam shortcuts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
