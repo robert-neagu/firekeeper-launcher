@@ -147,7 +147,7 @@ enum SteamCommand {
 #[derive(Debug, Subcommand)]
 enum GameCommand {
     /// Add a game to the library.
-    Add(commands::game::AddArgs),
+    Add(Box<commands::game::AddArgs>),
     /// List the games in the library.
     List,
     /// Remove a game from the library. Its backups and save files are not
@@ -238,7 +238,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     let home = cli.home.clone();
     let mut app = app::App::load(cli.home)?;
     match cli.command {
-        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, args),
+        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, *args),
         Command::Steam(SteamCommand::Add {
             game,
             steam_dir,
