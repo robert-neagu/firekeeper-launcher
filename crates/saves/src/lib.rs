@@ -5,6 +5,7 @@
 //! [`firekeeper_core::Registry`].
 
 pub mod filter;
+#[cfg(feature = "manifest")]
 pub mod manifest;
 pub mod manual;
 pub mod restore;

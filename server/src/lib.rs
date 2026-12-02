@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod maintenance;
 pub mod storage;
 
 use std::path::Path;
@@ -45,6 +46,8 @@ pub struct Server {
     pub router: axum::Router,
     /// The one-time setup token, if the server has no owner yet.
     pub setup_token: Option<String>,
+    /// The storage, for the maintenance job.
+    pub storage: Arc<storage::SqliteStorage>,
 }
 
 /// Server settings that are not about where it listens.
@@ -97,13 +100,15 @@ pub async fn open_with(data_dir: &Path, options: &Options) -> Result<Server, Sta
     let (auth, setup_token) = auth::Auth::init(pool.clone()).await?;
     let storage =
         storage::SqliteStorage::new(pool, data_dir, auth::OWNER)?.with_grace_period(blob_grace);
+    let storage = Arc::new(storage);
     let state = api::AppState {
-        storage: Arc::new(storage),
+        storage: storage.clone(),
         auth: Arc::new(auth),
         insecure_local,
     };
     Ok(Server {
         router: api::router(state),
         setup_token,
+        storage,
     })
 }

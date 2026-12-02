@@ -986,6 +986,7 @@ dependencies = [
  "blake3",
  "clap",
  "firekeeper-core",
+ "firekeeper-saves",
  "futures-util",
  "http-body-util",
  "rand_core 0.6.4",

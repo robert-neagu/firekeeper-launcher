@@ -64,6 +64,23 @@ impl SqliteStorage {
         self
     }
 
+    /// Every game that has at least one version.
+    pub async fn games(&self) -> Result<Vec<GameId>> {
+        let rows =
+            sqlx::query("SELECT DISTINCT game_id FROM versions WHERE user_id = ? ORDER BY game_id")
+                .bind(&self.user_id)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_err)?;
+        rows.iter()
+            .map(|r| {
+                r.get::<String, _>(0)
+                    .parse::<GameId>()
+                    .map_err(|e| Error::InvalidData(e.to_string()))
+            })
+            .collect()
+    }
+
     fn blob_path(&self, hash: &Hash) -> PathBuf {
         let hex = hash.to_hex();
         self.data_dir

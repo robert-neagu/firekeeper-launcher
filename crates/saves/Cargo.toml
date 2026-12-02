@@ -12,14 +12,28 @@ authors.workspace = true
 blake3.workspace = true
 firekeeper-core.workspace = true
 globset.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml_ng.workspace = true
-strsim.workspace = true
+serde_yaml_ng = { workspace = true, optional = true }
+strsim = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
+
+[features]
+default = ["manifest"]
+# The Ludusavi manifest locator and its downloader (HTTP and TLS). Off for
+# builds that only need snapshots, restore and retention, such as the server.
+manifest = ["dep:reqwest", "dep:serde_yaml_ng", "dep:strsim"]
+
+[[example]]
+name = "manifest_lookup"
+required-features = ["manifest"]
+
+[[test]]
+name = "manifest"
+required-features = ["manifest"]
 
 [dev-dependencies]
 async-trait.workspace = true
