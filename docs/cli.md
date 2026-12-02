@@ -131,7 +131,7 @@ Saved. Check the files with `firekeeper saves preview`.
 
 ### `saves preview <game>`
 
-Lists the files a backup would include, and anything skipped (missing folders, locations that do not apply on this PC, symlinks, leftovers of an interrupted restore). Read-only.
+Lists the files a backup would include, and anything skipped (missing folders, locations that do not apply on this PC, symlinks, leftovers of an interrupted restore, and Steam Cloud's `steam_autocloud.vdf`, which is never synced). Read-only.
 
 ```console
 $ firekeeper saves preview "Lantern Keeper"

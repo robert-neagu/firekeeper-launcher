@@ -520,6 +520,8 @@ fn sandbox_cycle_never_writes_to_the_real_folders() {
         "level 3",
     );
     write(&real.join("Saves").join("options.ini"), "volume 5");
+    // Steam Cloud's own file: copied, but never backed up or counted.
+    write(&real.join("Saves").join("steam_autocloud.vdf"), "steam");
     write(&real.join("profile.sav"), "profile");
     let sandbox = dir.path().join("sandbox");
     fs::create_dir_all(&sandbox).unwrap();

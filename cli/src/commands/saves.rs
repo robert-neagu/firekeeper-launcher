@@ -173,6 +173,9 @@ pub fn preview(app: &App, query: &str) -> Result<()> {
                 "leftover from an interrupted restore; never synced, the next restore removes it"
                     .to_owned()
             }
+            SkipReason::StoreMetadata => {
+                "game store bookkeeping (Steam Cloud), not a save; never synced".to_owned()
+            }
             SkipReason::InvalidTemplate(err) => format!("invalid: {err}"),
             SkipReason::InvalidGlob(err) => format!("invalid pattern: {err}"),
         };
