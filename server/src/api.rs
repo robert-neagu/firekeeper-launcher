@@ -132,6 +132,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/games/{game}/versions/{version}/pin", post(pin))
         .route("/api/v1/blobs/missing", post(missing_blobs))
+        .route("/api/v1/blobs/cleanup", post(cleanup_blobs))
         .route("/api/v1/blobs/{hash}", put(put_blob).get(get_blob))
         .layer(DefaultBodyLimit::max(MAX_JSON_BYTES))
         .layer(tower_http::trace::TraceLayer::new_for_http())
@@ -366,6 +367,16 @@ async fn delete_version(
     let version: VersionId = parse(&version, "version id")?;
     state.storage.delete_version(game, version).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes blobs no version uses (older than the server's grace period).
+async fn cleanup_blobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_device(&state, &headers).await?;
+    let removed = state.storage.remove_unreferenced_blobs().await?;
+    Ok(Json(json!({ "removed": removed })))
 }
 
 #[derive(Deserialize)]

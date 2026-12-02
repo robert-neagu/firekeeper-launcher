@@ -10,6 +10,7 @@ pub mod storage;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
@@ -46,9 +47,39 @@ pub struct Server {
     pub setup_token: Option<String>,
 }
 
+/// Server settings that are not about where it listens.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// Allow setup, login and pairing over plain HTTP (LAN testing only).
+    pub insecure_local: bool,
+    /// How long an uploaded blob that no version uses is kept before
+    /// cleanup may remove it.
+    pub blob_grace: Duration,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            insecure_local: false,
+            blob_grace: storage::DEFAULT_GRACE_PERIOD,
+        }
+    }
+}
+
 /// Opens (creating if needed) the database and blob folder in `data_dir`,
 /// runs migrations, and builds the router.
 pub async fn open(data_dir: &Path, insecure_local: bool) -> Result<Server, StartError> {
+    let options = Options {
+        insecure_local,
+        ..Options::default()
+    };
+    open_with(data_dir, &options).await
+}
+
+/// Like [`open`], with every option.
+pub async fn open_with(data_dir: &Path, options: &Options) -> Result<Server, StartError> {
+    let insecure_local = options.insecure_local;
+    let blob_grace = options.blob_grace;
     std::fs::create_dir_all(data_dir).map_err(|source| StartError::DataDir {
         path: data_dir.display().to_string(),
         source,
@@ -64,7 +95,8 @@ pub async fn open(data_dir: &Path, insecure_local: bool) -> Result<Server, Start
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
     let (auth, setup_token) = auth::Auth::init(pool.clone()).await?;
-    let storage = storage::SqliteStorage::new(pool, data_dir, auth::OWNER)?;
+    let storage =
+        storage::SqliteStorage::new(pool, data_dir, auth::OWNER)?.with_grace_period(blob_grace);
     let state = api::AppState {
         storage: Arc::new(storage),
         auth: Arc::new(auth),

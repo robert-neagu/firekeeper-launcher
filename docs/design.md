@@ -358,6 +358,7 @@ The server is one Rust binary (axum, SQLite via sqlx) shipped as a Docker image 
 - Extra endpoints beyond the table: `POST /api/v1/owner/login`, `DELETE /api/v1/games/{id}/versions/{v}` (same rules as `delete_version`). A commit with absent blobs returns `422` with `missing`.
 - A commit's `device` is set by the server to the authenticated device; the client's claim is ignored. The `StorageBackend` contract allows this, and the conformance suite compares versions without `device`.
 - Blobs are stored uncompressed for now (zstd is still planned).
+- Client side (`firekeeper-storage-server`, step 2.4 draft): `ServerStorage` implements `StorageBackend` over `/api/v1`, streaming blobs both ways, and passes the conformance suite over real HTTP (tests run a server on a loopback port). `pair()` exchanges a pairing code for a token. Tokens live in a `TokenStore`: the OS keychain via `keyring` 3 (Secret Service through pure-Rust `zbus` on Linux, Credential Manager on Windows), or memory in tests. HTTP 401 becomes `ClientError::Unauthorized` (pair again); unreachable servers and 5xx become `Error::Unavailable`. `remove_unreferenced_blobs` calls `POST /api/v1/blobs/cleanup`, which honours the server's grace period.
 
 **Storage layout.**
 
