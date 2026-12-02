@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) Pending saves: `firekeeper pending`, `pending resolve <game> overwrite-cloud|overwrite-local|keep-both|cancel`, `firekeeper watch [--interval] [--once]`, and `launch --pending <choice>`; launching with a pending save asks first, or keeps both without a terminal. Library games record `local_state`; `restore` in the CLI returns its recovery folder. `firekeeper_launcher::process_exists`.
 - (Draft) `firekeeper launch <game> [--offline] [--dry-run] [-- args]`: restores a newer backup first, stops if both sides changed, starts the game with its runner, waits for the whole process tree, then backs up. Plays offline when the server cannot be reached. `--exe` is now used.
 - (Draft) Soft locks: `POST`/`DELETE /api/v1/games/{game}/lock` on the server (in memory, 12-hour staleness, never refusing) and `ServerStorage::take_lock`/`release_lock` in the client.
 - (Draft) The server stores blobs zstd-compressed (`<hash>.zst`, level 3); the API, the client and hashes are unchanged, and uncompressed blobs from older servers are still served. New dependency: `async-compression` (tokio + zstd).

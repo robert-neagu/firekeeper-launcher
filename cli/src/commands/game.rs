@@ -70,6 +70,7 @@ pub fn add(app: &mut App, args: AddArgs) -> Result<()> {
         executable: optional(args.exe)?,
         runner,
         last_synced: None,
+        local_state: None,
     })?;
     app.library.save()?;
     println!("Added {title:?} ({id}).");

@@ -10,6 +10,7 @@ Every command that changes files has `--dry-run`, and a restore always copies th
 - [Save locations](#save-locations): `saves detect`, `saves set`, `saves preview`
 - [Backing up and restoring](#backing-up-and-restoring): `backup`, `history`, `restore`, `undo`
 - [Playing](#playing): `launch`
+- [Pending saves](#pending-saves): `pending`, `pending resolve`, `watch`
 - [Keeping versions](#keeping-versions): `pin`, `unpin`, `prune`
 - [Using a Firekeeper server](#using-a-firekeeper-server): `pair`
 - [Files and settings](#files-and-settings)
@@ -222,8 +223,8 @@ Plays a game with its saves synced around it, so you never have to remember `res
 1. **Before:** compares the save files with the latest backup.
    - Nothing new anywhere: the game starts.
    - Another PC backed up since this one last synced, and nothing changed here: that backup is restored first (your current files go to a recovery folder, as with `restore`).
-   - Your files changed here *and* another PC backed up: **nothing is changed and the game is not started**. The message explains how to keep either side; nothing is ever picked for you.
-   - Your files changed here, but no other PC backed up: the game starts, and the changes are included in the backup afterwards.
+   - Your files changed **outside Firekeeper** (you played without it, or copied files in), or changed here *and* another PC backed up: that is a [pending save](#pending-saves), and `launch` asks what to do first. Without a terminal (from a Steam shortcut, for example) it plays anyway, which keeps both: nothing is lost and you decide later. `--pending <choice>` answers in advance.
+   - Changes Firekeeper made itself but could not upload (an offline session): the game starts, and they are included in the backup afterwards.
 2. **Plays:** starts the game with its runner (native, Proton or Wine) and waits until it *and every process it started* have exited, so launchers that start the game and quit are handled. On Linux, Wine's helper processes (`wineserver` and others) that linger after the game closes are not waited for.
 3. **After:** backs up the save files, as `backup` would.
 
@@ -244,6 +245,39 @@ Backed up as version 7c1e9a02.
 **Offline.** If the server cannot be reached, the game starts anyway ("Playing offline") and the backup is tried again when it exits; if the server is still away, the saves stay on this PC and the next `launch` or `backup` uploads them. `--offline` skips the server entirely, before and after.
 
 Arguments after `--` go to the game. `--dry-run` shows what would be restored and what would be started, without doing either. A game without save locations still launches, without syncing.
+
+## Pending saves
+
+A save is *pending* when its files on this PC changed outside Firekeeper: they differ from the latest backup this PC synced *and* from how Firekeeper last left them. Firekeeper never decides what happens to it on its own. The choices:
+
+| Choice | What happens |
+| --- | --- |
+| `overwrite-cloud` | This PC's files are backed up as the latest version. The previous one stays in the history. |
+| `overwrite-local` | The latest backup is restored; this PC's files go to a recovery folder first (`undo` brings them back). |
+| `keep-both` | Nothing is lost and nothing is decided. If no other PC backed up meanwhile, this PC's files are backed up on top and the previous backup is **pinned**. Otherwise the latest backup is restored and this PC's files are **kept aside** in the data folder's `pending/` (never pruned); the save stays pending until you choose again. |
+| `cancel` | Nothing changes. |
+
+`overwrite-cloud` on a save kept aside first puts those files back (your current ones go to a recovery folder), then backs them up. `overwrite-local` on it moves the kept files to the recovery folder, where `undo` can still bring them back.
+
+### `pending`
+
+Lists pending saves, after checking every game for new ones.
+
+```console
+$ firekeeper pending
+Lantern Keeper (noticed 2026-12-02T18:20:11Z)
+  The save files on this PC changed outside Firekeeper.
+
+Decide with `firekeeper pending resolve <game> overwrite-cloud|overwrite-local|keep-both`.
+```
+
+### `pending resolve <game> <choice> [--dry-run]`
+
+Carries out one of the choices above.
+
+### `watch [--interval SECONDS] [--once]`
+
+Watches every game's save files for changes made outside Firekeeper and records them as pending saves. A change counts once the files have stayed the same for one whole interval (default 30 seconds), so a game still writing is not interrupted. Games being played through `firekeeper launch` are skipped. `--once` looks a single time and exits, for scripts and timers. Watching works by reading the save folders at each interval, not by file system events.
 
 ## Keeping versions
 

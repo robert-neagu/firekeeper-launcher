@@ -75,6 +75,9 @@ pub async fn backup(app: &mut App, query: &str, dry_run: bool) -> Result<()> {
     }
     if changes.is_empty() {
         println!("Nothing to back up: the saves match the latest backup.");
+        if !dry_run {
+            crate::commands::pending::remember_local_state(app, query)?;
+        }
         return Ok(());
     }
 
@@ -130,6 +133,7 @@ pub async fn backup(app: &mut App, query: &str, dry_run: bool) -> Result<()> {
     }
     app.library.find_mut(query)?.last_synced = Some(version_id);
     app.library.save()?;
+    crate::commands::pending::remember_local_state(app, query)?;
     println!("Backed up as version {}.", short_version(version_id));
     Ok(())
 }
@@ -149,7 +153,8 @@ async fn upload(storage: &dyn StorageBackend, hash: Hash, disk: &Path) -> Result
         })
 }
 
-/// `restore`.
+/// `restore`. Returns the recovery folder holding the files it replaced,
+/// if it replaced any.
 pub async fn restore(
     app: &mut App,
     query: &str,
@@ -157,7 +162,7 @@ pub async fn restore(
     dry_run: bool,
     keep_extra: bool,
     yes: bool,
-) -> Result<()> {
+) -> Result<Option<PathBuf>> {
     let game = app.library.find(query)?;
     let Some(spec) = &game.game.save_spec else {
         bail!("{:?} has no save locations yet", game.game.title);
@@ -229,7 +234,7 @@ pub async fn restore(
     }
     if dry_run {
         println!("Dry run: nothing was changed.");
-        return Ok(());
+        return Ok(None);
     }
     if !lost.is_empty() && !yes {
         if !std::io::stdin().is_terminal() {
@@ -250,6 +255,7 @@ pub async fn restore(
     // of the latest version.
     app.library.find_mut(query)?.last_synced = Some(head_id);
     app.library.save()?;
+    crate::commands::pending::remember_local_state(app, query)?;
 
     if report.leftovers_removed > 0 {
         println!(
@@ -257,7 +263,7 @@ pub async fn restore(
             report.leftovers_removed
         );
     }
-    match report.recovery {
+    match &report.recovery {
         Some(recovery) => {
             println!(
                 "Done: {} written, {} removed.",
@@ -271,7 +277,7 @@ pub async fn restore(
     if target.id != head_id {
         println!("This is an older version; your next backup will make it the latest one.");
     }
-    Ok(())
+    Ok(report.recovery)
 }
 
 /// Local files added or changed since `previous` (the last synced version)
@@ -353,7 +359,7 @@ fn describe(problem: &Problem) -> String {
 }
 
 /// `undo`.
-pub async fn undo(app: &App, recovery: &str, dry_run: bool, force: bool) -> Result<()> {
+pub async fn undo(app: &mut App, recovery: &str, dry_run: bool, force: bool) -> Result<()> {
     let root = app.recovery_root();
     let dir = find_recovery(&root, recovery)?;
     let info = read_recovery(&dir).await?;
@@ -436,6 +442,10 @@ pub async fn undo(app: &App, recovery: &str, dry_run: bool, force: bool) -> Resu
             "The files you had before the undo are in {}",
             recovery.display()
         );
+    }
+    let game_id = info.game.to_string();
+    if app.library.find(&game_id).is_ok() {
+        crate::commands::pending::remember_local_state(app, &game_id)?;
     }
     Ok(())
 }

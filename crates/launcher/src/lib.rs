@@ -34,3 +34,11 @@ pub use runners::{NativeRunner, ProtonRunner, WineRunner};
 /// The environment variable every launched process gets, with a value
 /// unique to that launch. Used to find the game's processes.
 pub const LAUNCH_ID_ENV: &str = "FIREKEEPER_LAUNCH_ID";
+
+/// Whether a process with this ID is running.
+pub fn process_exists(pid: u32) -> bool {
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut system = sysinfo::System::new();
+    system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+    system.process(pid).is_some()
+}
