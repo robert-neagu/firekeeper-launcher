@@ -1,0 +1,389 @@
+openapi: 3.1.0
+info:
+  title: Firekeeper server API
+  version: 0.1.0
+  description: |
+    Save versions and blobs for Firekeeper Launcher, plus owner setup and
+    device pairing. All endpoints are under `/api/v1`.
+
+    Authentication:
+    - **Device token** (`Authorization: Bearer <device-id>.<secret>`) for save
+      endpoints. Issued by `POST /api/v1/pair/complete`.
+    - **Owner session** (`Authorization: Bearer <session>`) for pairing and
+      device management. Issued by `POST /api/v1/owner/login`, valid one hour.
+
+    Setup, login and pairing need HTTPS (`X-Forwarded-Proto: https` from the
+    reverse proxy) unless the server runs with `--insecure-local`.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8710
+security:
+  - device: []
+paths:
+  /api/v1/health:
+    get:
+      summary: Liveness and version
+      security: []
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  version: { type: string }
+  /api/v1/setup:
+    post:
+      summary: Set the owner password with the one-time setup token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string, description: Printed to the log on first start. }
+                password: { type: string, minLength: 12 }
+      responses:
+        "204": { description: The owner password is set. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/owner/login:
+    post:
+      summary: Start an owner session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        "200":
+          description: A session token valid for one hour.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/pair/start:
+    post:
+      summary: Start pairing; returns a 6-digit code valid for 10 minutes
+      security:
+        - owner: []
+      responses:
+        "200":
+          description: The pairing code. Starting again replaces it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, pattern: "^[0-9]{6}$" }
+                  expires_in_secs: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/pair/complete:
+    post:
+      summary: Pair a device with a code; returns its token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, os]
+              properties:
+                code: { type: string }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                os: { $ref: "#/components/schemas/Os" }
+      responses:
+        "200":
+          description: The device's ID and token. The token is shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_id: { $ref: "#/components/schemas/Uuid" }
+                  token: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/devices:
+    get:
+      summary: List paired devices
+      security:
+        - owner: []
+      responses:
+        "200":
+          description: Every device, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items: { $ref: "#/components/schemas/DeviceInfo" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/devices/{id}:
+    delete:
+      summary: Revoke a device's token
+      security:
+        - owner: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/Uuid" } }
+      responses:
+        "204": { description: Revoked. }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/games/{game}/head:
+    get:
+      summary: The current save version of a game
+      parameters:
+        - $ref: "#/components/parameters/Game"
+      responses:
+        "200":
+          description: The head, or null if the game has no versions.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/SaveVersion"
+                  - type: "null"
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/games/{game}/versions:
+    get:
+      summary: Version history, newest first
+      parameters:
+        - $ref: "#/components/parameters/Game"
+      responses:
+        "200":
+          description: Every version, in reverse commit order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SaveVersion" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/games/{game}/commit:
+    post:
+      summary: Commit a version
+      description: |
+        Succeeds if the version's parent is the current head (or both are
+        absent). The server records the authenticated device as the
+        version's device.
+      parameters:
+        - $ref: "#/components/parameters/Game"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveVersion" }
+      responses:
+        "200":
+          description: Committed; the version is the new head.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: string, const: committed }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The head has moved; nothing was committed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, const: conflict }
+                  message: { type: string }
+                  head: { $ref: "#/components/schemas/SaveVersion" }
+        "422":
+          description: Some blobs must be uploaded first; nothing was committed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, const: missing_blobs }
+                  message: { type: string }
+                  missing:
+                    type: array
+                    items: { $ref: "#/components/schemas/Hash" }
+  /api/v1/games/{game}/versions/{version}:
+    delete:
+      summary: Delete a version (never a pinned one or the head)
+      parameters:
+        - $ref: "#/components/parameters/Game"
+        - $ref: "#/components/parameters/Version"
+      responses:
+        "204": { description: Deleted. Its blobs stay until cleanup. }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/games/{game}/versions/{version}/pin:
+    post:
+      summary: Pin or unpin a version
+      parameters:
+        - $ref: "#/components/parameters/Game"
+        - $ref: "#/components/parameters/Version"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pinned]
+              properties:
+                pinned: { type: boolean }
+      responses:
+        "204": { description: Done. }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/blobs/missing:
+    post:
+      summary: Which of these blobs the server lacks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hashes]
+              properties:
+                hashes:
+                  type: array
+                  items: { $ref: "#/components/schemas/Hash" }
+      responses:
+        "200":
+          description: The hashes not stored yet.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  missing:
+                    type: array
+                    items: { $ref: "#/components/schemas/Hash" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/blobs/cleanup:
+    post:
+      summary: Remove blobs no version uses (older than the grace period)
+      responses:
+        "200":
+          description: How many blobs were removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/blobs/{hash}:
+    parameters:
+      - { name: hash, in: path, required: true, schema: { $ref: "#/components/schemas/Hash" } }
+    put:
+      summary: Upload a blob (streamed); the server checks its BLAKE3 hash
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: Stored (or already stored). }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    get:
+      summary: Download a blob (streamed)
+      responses:
+        "200":
+          description: The blob's bytes.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    device:
+      type: http
+      scheme: bearer
+      description: A device token, `<device-id>.<secret>`.
+    owner:
+      type: http
+      scheme: bearer
+      description: An owner session token.
+  parameters:
+    Game:
+      name: game
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Uuid" }
+    Version:
+      name: version
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Uuid" }
+  responses:
+    Error:
+      description: An error.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: { type: string, description: A machine-readable code such as `not_found` or `https_required`. }
+              message: { type: string }
+  schemas:
+    Uuid: { type: string, format: uuid, description: A UUIDv7. }
+    Hash: { type: string, pattern: "^[0-9a-f]{64}$", description: A BLAKE3 hash in hex. }
+    Timestamp: { type: string, format: date-time, description: RFC 3339, UTC. }
+    Os: { type: string, enum: [linux, windows, other] }
+    DeviceInfo:
+      type: object
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        os: { $ref: "#/components/schemas/Os" }
+        paired_at: { $ref: "#/components/schemas/Timestamp" }
+        revoked: { type: boolean }
+    FileEntry:
+      type: object
+      required: [root, path, size, hash, mtime]
+      properties:
+        root: { type: string, description: "A path template for the folder, such as `<winDocuments>/Game`." }
+        path: { type: string, description: "Relative path with `/`, no `.` or `..`." }
+        size: { type: integer, minimum: 0 }
+        hash: { $ref: "#/components/schemas/Hash" }
+        mtime: { $ref: "#/components/schemas/Timestamp" }
+    SaveVersion:
+      type: object
+      required: [id, game, device, parent, manifest, size, created_at]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        game: { $ref: "#/components/schemas/Uuid" }
+        device: { $ref: "#/components/schemas/Uuid" }
+        parent:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        manifest:
+          type: array
+          items: { $ref: "#/components/schemas/FileEntry" }
+        size: { type: integer, minimum: 0 }
+        created_at: { $ref: "#/components/schemas/Timestamp" }
+        pinned: { type: boolean, default: false }

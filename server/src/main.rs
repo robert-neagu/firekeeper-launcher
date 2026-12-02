@@ -48,6 +48,10 @@ struct Args {
     /// Log format: text or json (default text).
     #[arg(long, env = "FIREKEEPER_LOG_FORMAT", value_name = "FORMAT")]
     log_format: Option<LogFormat>,
+    /// Check that a server on the configured port answers its health
+    /// endpoint, then exit (0 healthy, 1 not). For container health checks.
+    #[arg(long)]
+    healthcheck: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, clap::ValueEnum)]
@@ -95,6 +99,9 @@ async fn main() -> Result<()> {
         .bind
         .or(file.bind)
         .unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 8710)));
+    if args.healthcheck {
+        return healthcheck(bind);
+    }
     let data_dir = args
         .data_dir
         .or(file.data_dir)
@@ -163,5 +170,22 @@ async fn main() -> Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+    Ok(())
+}
+
+/// Sends `GET /api/v1/health` to the server on this machine and fails
+/// unless it answers 200. Uses a plain socket so the image needs no curl.
+fn healthcheck(bind: SocketAddr) -> Result<()> {
+    use std::io::{Read, Write};
+    let target = SocketAddr::from(([127, 0, 0, 1], bind.port()));
+    let mut stream = std::net::TcpStream::connect_timeout(&target, Duration::from_secs(3))
+        .with_context(|| format!("cannot connect to {target}"))?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.write_all(b"GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    let status = response.lines().next().unwrap_or_default();
+    anyhow::ensure!(status.contains(" 200 "), "unhealthy: {status:?}");
+    println!("healthy");
     Ok(())
 }

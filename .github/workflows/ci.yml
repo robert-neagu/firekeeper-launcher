@@ -52,3 +52,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # rust-toolchain.toml pins "stable"; override it explicitly for this job.
       - run: cargo +1.85 check --workspace --all-targets --locked
+
+  docker:
+    name: Server image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start with Docker Compose
+        run: docker compose -f server/docker-compose.yml up -d --build --wait --wait-timeout 120
+      - name: Health endpoint answers
+        run: curl -fsS http://127.0.0.1:8710/api/v1/health
+      - name: The setup link is logged
+        run: docker compose -f server/docker-compose.yml logs | grep -q "setup?token="
+      - name: Logs
+        if: always()
+        run: docker compose -f server/docker-compose.yml logs
+      - name: Stop
+        if: always()
+        run: docker compose -f server/docker-compose.yml down -v

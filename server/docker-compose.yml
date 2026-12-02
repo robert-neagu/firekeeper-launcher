@@ -1,0 +1,27 @@
+# Run the Firekeeper server with Docker Compose:
+#   docker compose -f server/docker-compose.yml up -d --build
+# Then open the setup link printed in `docker compose -f server/docker-compose.yml logs`.
+#
+# The server speaks plain HTTP. Put it behind a reverse proxy or tunnel that
+# provides HTTPS (see docs/server.md); setup, login and pairing are refused
+# over plain HTTP unless FIREKEEPER_INSECURE_LOCAL is set.
+
+services:
+  firekeeper:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: firekeeper-server:local
+    restart: unless-stopped
+    ports:
+      - "8710:8710"
+    volumes:
+      - firekeeper-data:/data
+    environment:
+      # The address people use to reach the server, for the setup link.
+      FIREKEEPER_PUBLIC_URL: "https://saves.example.com"
+      # FIREKEEPER_LOG_FORMAT: "json"
+      # FIREKEEPER_INSECURE_LOCAL: "true"   # LAN testing only
+
+volumes:
+  firekeeper-data:
