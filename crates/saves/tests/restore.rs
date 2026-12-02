@@ -570,6 +570,31 @@ fn a_version_cannot_write_a_firekeeper_temp_file() {
     ));
 }
 
+#[tokio::test]
+async fn store_bookkeeping_files_are_never_backed_up_written_or_removed() {
+    let env = Env::new();
+    env.set_files(STATE_A);
+    let version = env.commit_current(None).await;
+    assert_eq!(version.manifest.len(), 2);
+
+    // Steam writes its file after the backup; a mirror restore leaves it.
+    fs::write(env.saves().join("steam_autocloud.vdf"), "steam's own").unwrap();
+    let plan = plan_restore(&version, &env.spec, &env.ctx, &env.options()).unwrap();
+    assert!(plan.is_noop(), "{plan:?}");
+    assert!(env.saves().join("steam_autocloud.vdf").exists());
+
+    // An older version that holds one restores without writing it.
+    let mut old = crafted(&env, "<home>/saves", "steam_autocloud.vdf");
+    old.manifest.extend(version.manifest.clone());
+    let plan = plan_restore(&old, &env.spec, &env.ctx, &env.options()).unwrap();
+    assert!(plan.is_noop(), "{plan:?}");
+    restore(&plan, &env.storage, &env.recovery).await.unwrap();
+    assert_eq!(
+        fs::read_to_string(env.saves().join("steam_autocloud.vdf")).unwrap(),
+        "steam's own"
+    );
+}
+
 /// Restores STATE_A over STATE_B and returns the recovery folder.
 async fn restored(env: &Env) -> PathBuf {
     env.set_files(STATE_A);
