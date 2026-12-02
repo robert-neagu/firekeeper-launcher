@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) `firekeeper launch <game> [--offline] [--dry-run] [-- args]`: restores a newer backup first, stops if both sides changed, starts the game with its runner, waits for the whole process tree, then backs up. Plays offline when the server cannot be reached. `--exe` is now used.
 - (Draft) The server stores blobs zstd-compressed (`<hash>.zst`, level 3); the API, the client and hashes are unchanged, and uncompressed blobs from older servers are still served. New dependency: `async-compression` (tokio + zstd).
 - (Draft) `[storage] token_file` and `pair --token-file`: keep the device token in an owner-only file instead of the OS keychain, with a note on every use. `pair` refuses plain `http://` to a host that is not loopback unless `--insecure` is given.
 - (Draft) CLI on the server backend: `[storage] backend = "server"` with `url`, `firekeeper pair <url> <code> [--name] [--dry-run]`, token in the OS keychain (`FIREKEEPER_TOKEN_FILE` for tests), "pair again" message when the server rejects the token. `TokenError::new`.

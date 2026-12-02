@@ -30,6 +30,7 @@ toml = "1"
 firekeeper-saves = { path = "crates/saves", version = "0.1.0", default-features = false }
 firekeeper-server = { path = "server", version = "0.1.0" }
 firekeeper-storage-local = { path = "crates/storage-local", version = "0.1.0" }
+firekeeper-launcher = { path = "crates/launcher", version = "0.1.0" }
 firekeeper-storage-server = { path = "crates/storage-server", version = "0.1.0" }
 globset = { version = "0.4", default-features = false }
 firekeeper-core = { path = "crates/core", version = "0.1.0" }

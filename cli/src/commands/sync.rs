@@ -18,7 +18,7 @@ use crate::app::{App, find_version, human_size, path_context, short_version, win
 
 /// The files of the version this device last synced (empty if none, or if
 /// it was deleted).
-async fn last_synced_files(
+pub(crate) async fn last_synced_files(
     storage: &dyn StorageBackend,
     game: firekeeper_core::GameId,
     last: Option<VersionId>,

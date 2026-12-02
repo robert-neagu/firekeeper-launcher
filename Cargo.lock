@@ -933,6 +933,7 @@ dependencies = [
  "clap",
  "dirs",
  "firekeeper-core",
+ "firekeeper-launcher",
  "firekeeper-saves",
  "firekeeper-server",
  "firekeeper-storage-local",

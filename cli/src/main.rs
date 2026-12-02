@@ -34,6 +34,22 @@ enum Command {
     /// Choose and inspect where a game keeps its saves.
     #[command(subcommand)]
     Saves(SavesCommand),
+    /// Play a game: restore a newer backup first, start it, wait until it
+    /// has exited, then back up its saves.
+    Launch {
+        /// Game title or ID.
+        game: String,
+        /// Don't contact the storage: start the game without checking or
+        /// backing up the saves.
+        #[arg(long)]
+        offline: bool,
+        /// Show what would happen without changing or starting anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Arguments for the game, after `--`.
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
     /// Back up a game's saves as a new version.
     Backup {
         /// Game title or ID.
@@ -265,6 +281,19 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             replace,
         }) => commands::saves::set(&mut app, &game, &paths, include, exclude, replace),
         Command::Saves(SavesCommand::Preview { game }) => commands::saves::preview(&app, &game),
+        Command::Launch {
+            game,
+            offline,
+            dry_run,
+            args,
+        } => {
+            let options = commands::launch::LaunchOptions {
+                offline,
+                dry_run,
+                args,
+            };
+            commands::launch::launch(&mut app, &game, options).await
+        }
         Command::Backup { game, dry_run } => commands::sync::backup(&mut app, &game, dry_run).await,
         Command::Restore {
             game,
