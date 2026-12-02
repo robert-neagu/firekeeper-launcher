@@ -33,6 +33,8 @@ enum Command {
     /// Choose and inspect where a game keeps its saves.
     #[command(subcommand)]
     Saves(SavesCommand),
+    /// List the emulator profiles and how each identifies a game.
+    Emulators,
     /// Back up a game's saves as a new version.
     Backup {
         /// Game title or ID.
@@ -108,7 +110,7 @@ struct VersionArgs {
 #[derive(Debug, Subcommand)]
 enum GameCommand {
     /// Add a game to the library.
-    Add(commands::game::AddArgs),
+    Add(Box<commands::game::AddArgs>),
     /// List the games in the library.
     List,
     /// Remove a game from the library. Its backups and save files are not
@@ -144,6 +146,14 @@ enum SavesCommand {
         /// Use the cached manifest only; never download.
         #[arg(long)]
         offline: bool,
+        /// Emulated games: also sync save states (large, and often tied to
+        /// one emulator version).
+        #[arg(long)]
+        with_states: bool,
+        /// Emulated games: sync the emulator's whole save folder (for shared
+        /// memory cards), as one library entry for all its games.
+        #[arg(long)]
+        whole_folder: bool,
     },
     /// Set a game's save locations to these folders or files.
     Set {
@@ -198,17 +208,26 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     }
     let mut app = app::App::load(cli.home)?;
     match cli.command {
-        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, args),
+        Command::Game(GameCommand::Add(args)) => commands::game::add(&mut app, *args),
         Command::Game(GameCommand::List) => commands::game::list(&app),
         Command::Game(GameCommand::Remove { game, dry_run }) => {
             commands::game::remove(&mut app, &game, dry_run)
         }
+        Command::Emulators => commands::game::emulators(&app),
         Command::Saves(SavesCommand::Detect {
             game,
             pick,
             replace,
             offline,
-        }) => commands::saves::detect(&mut app, &game, pick, replace, offline).await,
+            with_states,
+            whole_folder,
+        }) => {
+            let options = firekeeper_emulators::SpecOptions {
+                states: with_states,
+                whole_folder,
+            };
+            commands::saves::detect(&mut app, &game, pick, replace, offline, options).await
+        }
         Command::Saves(SavesCommand::Set {
             game,
             paths,

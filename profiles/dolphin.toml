@@ -1,0 +1,36 @@
+# Dolphin: GameCube saves as GCI files, Wii saves per title.
+id = "dolphin"
+name = "Dolphin"
+notes = """
+The game key is the 6-character game ID shown in Dolphin's game list \
+(Properties → Info). GameCube saves are found in GCI folder memory cards; \
+raw memory card files (MemoryCardA.USA.raw) hold every game's saves, so \
+sync those with --whole-folder as one library entry instead."""
+
+roots = [
+    "<xdgData>/dolphin-emu",
+    "<home>/.dolphin-emu",
+    "<home>/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu",
+    "<winAppData>/Dolphin Emulator",
+    "<winDocuments>/Dolphin Emulator",
+    "<root>/User",
+]
+
+[key]
+kind = "game_id"
+description = "the 6-character game ID"
+example = "GLNE01"
+length = 6
+charset = "alnum"
+
+[saves]
+paths = [
+    "Wii/title/00010000/{key|first4|hex}",
+    "GC/*/Card */*-{key|first4}-*.gci",
+]
+
+[states]
+paths = ["StateSaves/{key}.s*"]
+
+[fallback]
+paths = ["GC", "Wii/title"]

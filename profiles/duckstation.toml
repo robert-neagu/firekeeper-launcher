@@ -1,0 +1,29 @@
+# DuckStation: a memory card per game (its default).
+id = "duckstation"
+name = "DuckStation"
+notes = """
+The game key is the disc serial, such as SLUS-00594: DuckStation's default \
+is a separate memory card per game, named after it. If memory cards are \
+named by title instead, use the title as the key. A shared card is synced \
+with --whole-folder as one library entry."""
+
+roots = [
+    "<xdgData>/duckstation",
+    "<home>/.var/app/org.duckstation.DuckStation/data/duckstation",
+    "<winDocuments>/DuckStation",
+    "<root>",
+]
+
+[key]
+kind = "serial"
+description = "the disc serial (or the title, if cards are named by title)"
+example = "SLUS-00594"
+
+[saves]
+paths = ["memcards/{key}_*.mcd"]
+
+[states]
+paths = ["savestates/{key}_*.sav"]
+
+[fallback]
+paths = ["memcards"]

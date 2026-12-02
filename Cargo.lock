@@ -433,6 +433,7 @@ dependencies = [
  "clap",
  "dirs",
  "firekeeper-core",
+ "firekeeper-emulators",
  "firekeeper-saves",
  "firekeeper-storage-local",
  "reqwest",
@@ -457,6 +458,19 @@ dependencies = [
  "time",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "firekeeper-emulators"
+version = "0.1.0"
+dependencies = [
+ "firekeeper-core",
+ "firekeeper-saves",
+ "globset",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]

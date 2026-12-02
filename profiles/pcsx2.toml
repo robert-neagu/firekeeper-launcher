@@ -1,0 +1,29 @@
+# PCSX2: PlayStation 2 memory cards.
+id = "pcsx2"
+name = "PCSX2"
+notes = """
+The game key is the disc serial, such as SLUS-20946 (shown in PCSX2's game \
+list). Per-game saves are found only on folder memory cards; the default \
+file memory cards (Mcd001.ps2) hold every game's saves, so sync those with \
+--whole-folder as one library entry instead."""
+
+roots = [
+    "<xdgConfig>/PCSX2",
+    "<home>/.var/app/net.pcsx2.PCSX2/config/PCSX2",
+    "<winDocuments>/PCSX2",
+    "<root>",
+]
+
+[key]
+kind = "serial"
+description = "the disc serial"
+example = "SLUS-20946"
+
+[saves]
+paths = ["memcards/*.ps2/B?{key}*"]
+
+[states]
+paths = ["sstates/{key} (*).*.p2s"]
+
+[fallback]
+paths = ["memcards"]

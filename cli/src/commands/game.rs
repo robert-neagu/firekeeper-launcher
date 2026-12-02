@@ -33,6 +33,14 @@ pub struct AddArgs {
     /// The Wine binary (default: `wine` from PATH).
     #[arg(long, value_name = "FILE", requires = "wine")]
     wine_binary: Option<PathBuf>,
+    /// The game runs in this emulator (a profile ID from `firekeeper
+    /// emulators`); its saves are found through the profile.
+    #[arg(long, value_name = "ID", requires = "game_key")]
+    emulator: Option<String>,
+    /// How the emulator's profile identifies the game: a ROM file name,
+    /// game ID, serial or save folder number (see `firekeeper emulators`).
+    #[arg(long, value_name = "KEY", requires = "emulator")]
+    game_key: Option<String>,
     /// Use an existing game ID, to share save history with another device.
     #[arg(long, value_name = "ID")]
     id: Option<GameId>,
@@ -52,10 +60,21 @@ pub fn add(app: &mut App, args: AddArgs) -> Result<()> {
         },
         (None, None) => RunnerConfig::Native,
     };
+    let kind = match (args.emulator, args.game_key) {
+        (Some(emulator), Some(game_key)) => {
+            let profiles = app.profiles()?;
+            let profile = profiles.get(&emulator).map_err(|err| {
+                anyhow::anyhow!("{err}; see `firekeeper emulators`, or sync the emulator's whole save folder with `saves set`")
+            })?;
+            profile.check_key(&game_key)?;
+            GameKind::Emulated { emulator, game_key }
+        }
+        _ => GameKind::Native,
+    };
     let game = Game {
         id: args.id.unwrap_or_else(GameId::generate),
         title: args.title.trim().to_owned(),
-        kind: GameKind::Native,
+        kind,
         save_spec: None,
         cover: None,
         created_at: Timestamp::now(),
@@ -124,5 +143,24 @@ pub fn remove(app: &mut App, query: &str, dry_run: bool) -> Result<()> {
     app.library.save()?;
     println!("Removed {title:?} ({id}) from the library.");
     println!("Its backups and save files were not touched; `game add --id {id}` brings it back.");
+    Ok(())
+}
+
+/// `emulators`.
+pub fn emulators(app: &App) -> Result<()> {
+    let profiles = app.profiles()?;
+    println!("{:<12} {:<20} GAME KEY", "ID", "EMULATOR");
+    for profile in profiles.all() {
+        println!(
+            "{:<12} {:<20} {} (example: {})",
+            profile.id, profile.name, profile.key.description, profile.key.example
+        );
+    }
+    println!(
+        "\nAdd a game with `firekeeper game add <title> --emulator <ID> --game-key <KEY> --exe \
+         <emulator>`, then `firekeeper saves detect <title>`. Other emulators: sync their save \
+         folder with `saves set`. Your own profiles go in a `profiles` folder next to \
+         config.toml."
+    );
     Ok(())
 }

@@ -1,0 +1,29 @@
+# PPSSPP: one SAVEDATA folder per game (and save slot).
+id = "ppsspp"
+name = "PPSSPP"
+notes = """
+The game key is the game ID, such as ULUS10041 (PPSSPP's game info). A few \
+games save under another game's ID; check `saves preview`."""
+
+roots = [
+    "<xdgConfig>/ppsspp/PSP",
+    "<home>/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP",
+    "<winDocuments>/PPSSPP/PSP",
+    "<root>/memstick/PSP",
+]
+
+[key]
+kind = "game_id"
+description = "the 9-character game ID"
+example = "ULUS10041"
+length = 9
+charset = "alnum"
+
+[saves]
+paths = ["SAVEDATA/{key}*"]
+
+[states]
+paths = ["PPSSPP_STATE/{key}_*"]
+
+[fallback]
+paths = ["SAVEDATA"]

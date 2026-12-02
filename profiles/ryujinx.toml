@@ -1,0 +1,29 @@
+# Ryujinx and its fork Ryubing (same folder layout).
+id = "ryujinx"
+name = "Ryujinx / Ryubing"
+notes = """
+Switch saves are numbered folders, not named after the game. The game key \
+is that folder's 16-digit number: right-click the game in Ryujinx → Open \
+User Save Directory, and use the number in the path. Ryujinx has no save \
+states."""
+
+roots = [
+    "<xdgConfig>/Ryujinx",
+    "<home>/.var/app/io.github.ryubing.Ryujinx/config/Ryujinx",
+    "<home>/.var/app/org.ryujinx.Ryujinx/config/Ryujinx",
+    "<winAppData>/Ryujinx",
+    "<root>/portable",
+]
+
+[key]
+kind = "save_id"
+description = "the 16-digit save folder number"
+example = "0000000000000003"
+length = 16
+charset = "hex"
+
+[saves]
+paths = ["bis/user/save/{key}"]
+
+[fallback]
+paths = ["bis/user/save"]

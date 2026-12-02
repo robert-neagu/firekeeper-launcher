@@ -18,6 +18,7 @@ blake3.workspace = true
 clap.workspace = true
 dirs.workspace = true
 firekeeper-core.workspace = true
+firekeeper-emulators.workspace = true
 firekeeper-saves.workspace = true
 firekeeper-storage-local.workspace = true
 reqwest.workspace = true

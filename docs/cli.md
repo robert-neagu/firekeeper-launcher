@@ -6,7 +6,7 @@ Every command that changes files has `--dry-run`, and a restore always copies th
 
 - [Quick start](#quick-start)
 - [Naming games and versions](#naming-games-and-versions)
-- [Games](#games): `game add`, `game list`, `game remove`
+- [Games](#games): `game add`, `game list`, `game remove`, `emulators`
 - [Save locations](#save-locations): `saves detect`, `saves set`, `saves preview`
 - [Backing up and restoring](#backing-up-and-restoring): `backup`, `history`, `restore`, `undo`
 - [Keeping versions](#keeping-versions): `pin`, `unpin`, `prune`
@@ -62,6 +62,7 @@ Adds a game to the library.
 | `--proton <DIR>` | The game runs through Proton; `DIR` is its compatibility data folder (the one containing `pfx`). Windows save locations then point inside the prefix. |
 | `--wine <DIR>` | The game runs through Wine with this `WINEPREFIX`. |
 | `--exe <FILE>`, `--proton-build <DIR>`, `--wine-binary <FILE>` | Stored for the launcher; not used yet. |
+| `--emulator <ID> --game-key <KEY>` | The game runs in an emulator; its saves are found through the emulator's profile (see [`emulators`](#emulators)). |
 | `--id <ID>` | Use an existing game ID, so this device shares the game's history with another one. |
 
 ```sh
@@ -84,6 +85,34 @@ ID         SAVES        RUNNER     TITLE
 ### `game remove <game> [--dry-run]`
 
 Removes the game from the library. **Its backups and save files are not touched**; `game add --id <ID>` brings it back with its history.
+
+### `emulators`
+
+Lists the emulator profiles and the game key each one needs:
+
+```console
+$ firekeeper emulators
+ID           EMULATOR             GAME KEY
+dolphin      Dolphin              the 6-character game ID (example: GLNE01)
+duckstation  DuckStation          the disc serial (or the title, if cards are named by title) (example: SLUS-00594)
+pcsx2        PCSX2                the disc serial (example: SLUS-20946)
+ppsspp       PPSSPP               the 9-character game ID (example: ULUS10041)
+retroarch    RetroArch            the ROM's file name (example: Lantern Quest (USA).sfc)
+ryujinx      Ryujinx / Ryubing    the 16-digit save folder number (example: 0000000000000003)
+```
+
+An emulated game is added with its profile and key, then `saves detect` uses the profile instead of the manifest:
+
+```sh
+firekeeper game add "Lantern Racer" --emulator duckstation --game-key SLUS-00594 --exe /usr/bin/duckstation-qt
+firekeeper saves detect "Lantern Racer"
+firekeeper saves preview "Lantern Racer"
+```
+
+- `saves detect --with-states` also syncs save states. They are opt-in: large, and often only loadable by the same emulator version.
+- Some emulators keep every game's saves in one shared file (PCSX2's default memory cards, Dolphin's raw memory cards, a shared DuckStation card). Per-game detection then finds nothing, and says so. Sync the emulator's whole save folder instead with `saves detect --whole-folder`, as **one** library entry (for example "PCSX2 saves"), never one per game, or restoring one game would overwrite the others.
+- An emulator installed in its own folder (portable, Windows, Steam) is found with `game add --root <that folder>`.
+- An emulator without a profile: sync its save folder with `saves set`. Your own profiles go in a `profiles` folder next to `config.toml`; the format is in [`profiles/README.md`](../profiles/README.md).
 
 ## Save locations
 
