@@ -186,6 +186,21 @@ mod linux {
 
     use super::*;
 
+    /// Launches, retrying while Linux says "text file busy": a script
+    /// written moments ago cannot be executed while another test thread is
+    /// between fork and exec with it still open.
+    fn launch(runner: &dyn Runner, spec: &LaunchSpec) -> firekeeper_core::RunningGame {
+        for _ in 0..100 {
+            match runner.launch(spec) {
+                Err(Error::Io(err)) if err.raw_os_error() == Some(26) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                other => return other.unwrap(),
+            }
+        }
+        panic!("the script stayed busy");
+    }
+
     /// A script that writes its arguments and the variables to `out`.
     fn recorder(path: &Path, out: &Path) {
         let script = format!(
@@ -221,10 +236,7 @@ mod linux {
                 prefix: prefix.clone(),
             },
         );
-        let exit = WineRunner::new()
-            .with_poll_interval(POLL)
-            .launch(&spec)
-            .unwrap()
+        let exit = launch(&WineRunner::new().with_poll_interval(POLL), &spec)
             .wait()
             .await
             .unwrap();
@@ -278,10 +290,7 @@ mod linux {
             },
         );
         let started = Instant::now();
-        let exit = WineRunner::new()
-            .with_poll_interval(POLL)
-            .launch(&spec)
-            .unwrap()
+        let exit = launch(&WineRunner::new().with_poll_interval(POLL), &spec)
             .wait()
             .await
             .unwrap();
@@ -317,14 +326,15 @@ mod linux {
                 prefix: compat.clone(),
             },
         );
-        ProtonRunner::new()
-            .with_steam_root(&steam)
-            .with_poll_interval(POLL)
-            .launch(&spec)
-            .unwrap()
-            .wait()
-            .await
-            .unwrap();
+        launch(
+            &ProtonRunner::new()
+                .with_steam_root(&steam)
+                .with_poll_interval(POLL),
+            &spec,
+        )
+        .wait()
+        .await
+        .unwrap();
         let called = std::fs::read_to_string(&out).unwrap();
         let exe = dir.path().join("Game").join("game.exe");
         assert!(
