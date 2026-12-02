@@ -713,3 +713,58 @@ async fn undo_refuses_to_write_through_a_symlink() {
         "not a save, keep me"
     );
 }
+
+/// Edits one entry of a recovery folder's `recovery.json`.
+fn edit_entry(recovery: &Path, index: usize, field: &str, value: &Path) {
+    let manifest_path = recovery.join("recovery.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["entries"][index][field] = serde_json::json!(value);
+    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn undo_rejects_dot_dot_in_a_target() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    // Still "inside" the root for Path::starts_with, but escapes it.
+    let escape = env.saves().join("..").join("escaped.sav");
+    edit_entry(&recovery, 0, "target", &escape);
+
+    let err = undo_restore(&recovery, &env.recovery, &UndoOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, RestoreError::BadRecovery { .. }),
+        "got {err:?}"
+    );
+    assert!(!env.home.join("escaped.sav").exists());
+    assert_eq!(env.files(), map(STATE_A));
+}
+
+#[tokio::test]
+async fn undo_rejects_dot_components_in_a_root() {
+    let env = Env::new();
+    let recovery = restored(&env).await;
+    let root = env.saves().join("sub").join("..");
+    edit_entry(&recovery, 0, "root", &root);
+    let err = undo_restore(&recovery, &env.recovery, &UndoOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, RestoreError::BadRecovery { .. }),
+        "got {err:?}"
+    );
+
+    let dotted = env.saves().join(".").join("a.sav");
+    edit_entry(&recovery, 0, "root", &env.saves());
+    edit_entry(&recovery, 0, "target", &dotted);
+    let err = undo_restore(&recovery, &env.recovery, &UndoOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, RestoreError::BadRecovery { .. }),
+        "got {err:?}"
+    );
+    assert_eq!(env.files(), map(STATE_A));
+}
