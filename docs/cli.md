@@ -10,6 +10,7 @@ Every command that changes files has `--dry-run`, and a restore always copies th
 - [Save locations](#save-locations): `saves detect`, `saves set`, `saves preview`
 - [Backing up and restoring](#backing-up-and-restoring): `backup`, `history`, `restore`, `undo`
 - [Keeping versions](#keeping-versions): `pin`, `unpin`, `prune`
+- [Steam](#steam): `steam add`
 - [Files and settings](#files-and-settings)
 - [Two devices sharing one game](#two-devices-sharing-one-game)
 
@@ -232,6 +233,35 @@ $ firekeeper prune --dry-run
 Lantern Keeper: would delete 0 version(s) and 0 recovery folder(s)
 Dry run: nothing was deleted.
 ```
+
+## Steam
+
+### `steam add <game> [--dry-run]`
+
+Adds the game to Steam as a non-Steam shortcut that runs `firekeeper launch <game ID>`, so starting it from Steam (also in Steam Deck Game Mode) syncs its saves around every session. Running it again for the same game updates its shortcut instead of adding a second one.
+
+```console
+$ firekeeper steam add "Lantern Keeper" --cover ~/Pictures/lantern-cover.png --dry-run
+Add "Lantern Keeper" in /home/you/.local/share/Steam/userdata/12345678/config/shortcuts.vdf (Steam account 12345678):
+  Exe            "/home/you/bin/firekeeper"
+  Start in       "/home/you/bin"
+  Launch options launch 01a23243-797e-7141-b19e-f2bd61892fda
+  App ID         3171395219
+  artwork        /home/you/Pictures/lantern-cover.png → /home/you/.local/share/Steam/userdata/12345678/config/grid/3171395219p.png
+Dry run: nothing was written.
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--steam-dir <DIR>` | Steam's folder (the one holding `userdata`). Found on its own in `~/.steam/steam`, `~/.local/share/Steam` (also the Steam Deck), `~/.steam/debian-installation`, the Flatpak's folder, or `Program Files (x86)\Steam` on Windows. |
+| `--steam-user <ID>` | The Steam account's number in `userdata`, when several accounts use this PC. |
+| `--cover`, `--wide`, `--hero`, `--logo`, `--icon <FILE>` | Images (`.png`, `.jpg`, `.ico`) copied into Steam's `grid` folder for the shortcut. |
+| `--dry-run` | Show the shortcut and the files it would write. |
+
+- **Steam must be closed** (Steam menu → Exit; on a Steam Deck, in Desktop Mode). Steam rewrites `shortcuts.vdf` from memory while it runs, which would undo the change, so `steam add` refuses while it runs.
+- Before writing, the old file is copied to `shortcuts.vdf.firekeeper-<time>.bak` next to it. Every other shortcut is left exactly as it was.
+- The shortcut runs the `firekeeper` program that ran `steam add`, so use an installed copy, not one in a build folder. A `--home` you used is passed on.
+- **Flatpak Steam** runs the shortcut inside its sandbox, so it starts Firekeeper through `flatpak-spawn --host`, which needs `flatpak override --user --talk-name=org.freedesktop.Flatpak com.valvesoftware.Steam` once.
 
 ## Files and settings
 
