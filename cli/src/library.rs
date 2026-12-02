@@ -96,6 +96,12 @@ impl Library {
         self.data.device
     }
 
+    /// Replaces this device's ID, such as with the one a server gave it
+    /// when pairing, so its versions show as "this device".
+    pub fn set_device(&mut self, device: DeviceId) {
+        self.data.device = device;
+    }
+
     /// Every game, in the order added.
     pub fn games(&self) -> &[LibraryGame] {
         &self.data.games

@@ -20,6 +20,7 @@ dirs.workspace = true
 firekeeper-core.workspace = true
 firekeeper-saves = { workspace = true, features = ["manifest"] }
 firekeeper-storage-local.workspace = true
+firekeeper-storage-server.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -27,7 +28,10 @@ tokio = { workspace = true, features = ["fs", "macros", "rt"] }
 toml.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
+firekeeper-server.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "rt-multi-thread"] }
 
 [lints]
 workspace = true

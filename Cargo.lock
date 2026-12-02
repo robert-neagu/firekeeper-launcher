@@ -926,12 +926,15 @@ name = "firekeeper-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "blake3",
  "clap",
  "dirs",
  "firekeeper-core",
  "firekeeper-saves",
+ "firekeeper-server",
  "firekeeper-storage-local",
+ "firekeeper-storage-server",
  "reqwest",
  "serde",
  "serde_json",

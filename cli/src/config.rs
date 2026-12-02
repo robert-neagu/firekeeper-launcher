@@ -2,8 +2,9 @@
 //!
 //! ```toml
 //! [storage]
-//! backend = "local"                 # the only backend so far
-//! path = "/path/to/storage"         # default: <data>/storage
+//! backend = "local"                 # "local" (default) or "server"
+//! path = "/path/to/storage"         # local only; default: <data>/storage
+//! url = "https://saves.example.com" # server only; set by `firekeeper pair`
 //!
 //! [recovery]
 //! path = "/path/to/recovery"        # default: <data>/recovery
@@ -48,6 +49,8 @@ pub enum StorageKind {
     /// A local folder.
     #[default]
     Local,
+    /// A Firekeeper server; the device token is in the OS keychain.
+    Server,
 }
 
 /// `[storage]`.
@@ -59,6 +62,8 @@ pub struct StorageConfig {
     pub backend: StorageKind,
     /// Folder for the local backend.
     pub path: Option<PathBuf>,
+    /// Address of the server, for the server backend.
+    pub url: Option<String>,
 }
 
 /// `[recovery]`.
@@ -131,4 +136,71 @@ impl Config {
             .clone()
             .unwrap_or_else(|| locations.data_dir.join("recovery"))
     }
+}
+
+/// What [`point_at_server`] did to `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigUpdate {
+    /// The file already uses this server.
+    Unchanged,
+    /// A `[storage]` section was written (new file, or appended to a file
+    /// that had none).
+    Written,
+    /// The file has its own `[storage]` section, which is left alone so
+    /// its comments and layout survive; these lines must be set by hand.
+    ByHand(String),
+}
+
+/// The `[storage]` section for the server at `url`.
+pub fn server_section(url: &str) -> String {
+    let url = toml::Value::String(url.to_owned());
+    format!("[storage]\nbackend = \"server\"\nurl = {url}\n")
+}
+
+/// Makes `config.toml` at `path` use the server at `url`, without
+/// rewriting anything the user wrote: a missing file is created, a file
+/// without a `[storage]` section gets one appended, and anything else is
+/// reported as [`ConfigUpdate::ByHand`].
+pub fn point_at_server(path: &Path, url: &str, dry_run: bool) -> Result<ConfigUpdate> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let section = server_section(url);
+    let new_text = match &text {
+        None => section,
+        Some(text) => {
+            let config: Config =
+                toml::from_str(text).with_context(|| format!("invalid {}", path.display()))?;
+            if config.storage.backend == StorageKind::Server
+                && config.storage.url.as_deref() == Some(url)
+            {
+                return Ok(ConfigUpdate::Unchanged);
+            }
+            let table: toml::Table =
+                toml::from_str(text).with_context(|| format!("invalid {}", path.display()))?;
+            if table.contains_key("storage") {
+                return Ok(ConfigUpdate::ByHand(section));
+            }
+            let mut joined = text.clone();
+            if !joined.is_empty() && !joined.ends_with('\n') {
+                joined.push('\n');
+            }
+            if !joined.is_empty() {
+                joined.push('\n');
+            }
+            joined.push_str(&section);
+            joined
+        }
+    };
+    if !dry_run {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("cannot create {}", parent.display()))?;
+        }
+        std::fs::write(path, new_text)
+            .with_context(|| format!("cannot write {}", path.display()))?;
+    }
+    Ok(ConfigUpdate::Written)
 }

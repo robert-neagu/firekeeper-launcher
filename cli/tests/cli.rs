@@ -24,6 +24,8 @@ impl Device {
         Command::new(env!("CARGO_BIN_EXE_firekeeper"))
             .args(args)
             .env("FIREKEEPER_HOME", &self.home)
+            // Never the real OS keychain.
+            .env("FIREKEEPER_TOKEN_FILE", self.home.join("tokens.json"))
             .output()
             .unwrap()
     }
