@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- (Draft) `firekeeper-launcher`: `NativeRunner`, `ProtonRunner` and `WineRunner`, with process-tree exit detection (launch marker in the environment plus parent tracking, polled with `sysinfo`). `CommandPlan` shows what a runner would run. New dependency: `sysinfo` 0.36 (`system` feature only).
 - `firekeeper dev sandbox-cycle` (hidden): copies a game's save folders into a sandbox and runs the whole backup and restore cycle on the copies. `docs/testing/real-games.md`: the checklist for step 1.9.
 - Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
 - Retention: `firekeeper prune [game] [--dry-run]` deletes old versions and recovery folders per `[retention]` and `[recovery]` in `config.toml` (`saves::retention`).
