@@ -21,7 +21,7 @@
 //! stage, recover and apply steps, so an undo can itself be undone.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use firekeeper_core::{
     FileEntry, GameId, Hash, PathContext, PathTemplate, SaveSpec, SaveVersion, StorageBackend,
@@ -593,6 +593,16 @@ pub async fn undo_restore(
         if !entry.target.is_absolute() || !entry.root.is_absolute() {
             return Err(bad(format!("{} is not absolute", entry.target.display())));
         }
+        // `Path::starts_with` compares components without resolving `..`,
+        // so `<root>/../elsewhere` would pass the check below.
+        for path in [&entry.target, &entry.root] {
+            if has_dot_components(path) {
+                return Err(bad(format!(
+                    "{} contains `.` or `..` components",
+                    path.display()
+                )));
+            }
+        }
         if entry.target == entry.root || !entry.target.starts_with(&entry.root) {
             problems.push(Problem::OutsideRecordedRoot {
                 target: entry.target,
@@ -629,6 +639,18 @@ pub async fn undo_restore(
     }
     let reason = format!("undo of {}", recovery_dir.display());
     run(manifest.game, &reason, &ops, None, recovery_root).await
+}
+
+/// Whether `path` has `.` or `..` components. `Path::components` drops a
+/// `.` in the middle of a path, so the text is checked too (splitting on
+/// both separators, which also catches Windows-style input on Linux).
+fn has_dot_components(path: &Path) -> bool {
+    path.components()
+        .any(|c| matches!(c, Component::CurDir | Component::ParentDir))
+        || path
+            .to_string_lossy()
+            .split(['/', '\\'])
+            .any(|segment| segment == "." || segment == "..")
 }
 
 /// Whether `path` is inside `root`, comparing real paths (symlinks
@@ -984,6 +1006,16 @@ mod tests {
                 "{ok:?} should be allowed"
             );
         }
+    }
+
+    #[test]
+    fn dot_components_are_detected() {
+        let base = Path::new("saves");
+        assert!(has_dot_components(&base.join("..").join("x")));
+        assert!(has_dot_components(&base.join(".").join("x")));
+        assert!(has_dot_components(Path::new("saves/./x")));
+        assert!(has_dot_components(Path::new("saves\\..\\x")));
+        assert!(!has_dot_components(&base.join(".hidden").join("x..y")));
     }
 
     #[test]
