@@ -1,13 +1,6 @@
 //! `firekeeper`: back up and restore game saves from the terminal.
 
-mod app;
-mod commands;
-mod config;
-mod library;
-mod locations;
-mod pending;
-mod prompt;
-mod tokens;
+use firekeeper_cli::{app, commands};
 
 use std::path::PathBuf;
 use std::process::ExitCode;

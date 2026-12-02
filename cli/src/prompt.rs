@@ -4,9 +4,24 @@
 //! (or a number in range) cancels, so a stray line, such as the next of
 //! several pasted commands, never confirms anything.
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
+
+static DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Never ask, even with a terminal (the desktop app, whose stdin may still
+/// be the terminal it was started from).
+pub fn disable() {
+    DISABLED.store(true, Ordering::Relaxed);
+}
+
+/// Whether questions can be asked: stdin is a terminal and asking is not
+/// disabled.
+pub fn interactive() -> bool {
+    !DISABLED.load(Ordering::Relaxed) && std::io::stdin().is_terminal()
+}
 
 /// Asks a yes/no question; anything but y/yes is no.
 pub fn confirm(question: &str) -> Result<bool> {
