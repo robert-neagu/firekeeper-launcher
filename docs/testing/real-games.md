@@ -10,7 +10,7 @@ Pick one game for each row, together with the maintainer:
 
 | Kind | What it exercises | Game | Save folder (on this PC) |
 | --- | --- | --- | --- |
-| Native PC game | `<xdgData>`/`<home>` on Linux, `<winAppData>`/`<winDocuments>` on Windows | | |
+| Native PC game | `<xdgData>`/`<home>` on Linux, `<winAppData>`/`<winDocuments>` on Windows | Stardew Valley (Steam, native Linux) | `~/.config/StardewValley/Saves` |
 | Recomp or source port | `<root>` saves next to the executable | | |
 | Proton game (Linux) | paths inside a Proton prefix | | |
 | Manual-path game | `saves set` with include/exclude patterns | | |
@@ -26,18 +26,26 @@ cargo run -p firekeeper-cli -- dev sandbox-cycle "<save folder>" [more folders o
 
 It runs `firekeeper` against a config, library and storage inside the sandbox, so neither your real save folders nor your real Firekeeper data are written to. The steps, each reported PASS or FAIL:
 
-1. Copy the save folders into the sandbox (symlinks are not copied; over 500 MiB needs `--allow-large`).
-2. `game add`.
-3. With `--detect`: `saves detect` and `saves preview` against the **real** paths. Both only read. Compare the preview with what you expect.
+First it copies the save folders into the sandbox (symlinks are not copied; over 500 MiB needs `--allow-large`). Then:
+
+1. `game add`.
+2. With `--detect`: `saves detect` against the manifest.
+3. With `--detect`: `saves preview` against the **real** paths. Both only read. Compare the preview with what you expect.
 4. `saves set` to the sandbox copies.
 5. `saves preview`: the file count matches the copy.
 6. `backup` (version 1).
-7. A change: a marker file in the first folder (or a line appended to a single file).
-8. `backup` (version 2), and `history` shows both.
-9. `restore` version 1: files match version 1 byte for byte.
-10. `undo`: files match version 2 again.
-11. `prune --dry-run`, `prune`, and `history` still has both versions.
-12. The original save folders are unchanged (hashed before and after).
+7. A change (a marker file in the first folder, or a line appended to a single file), then `backup` (version 2).
+8. `history` shows both versions.
+9. `restore` version 1.
+10. The files match version 1 byte for byte.
+11. `undo`.
+12. The files match version 2 again.
+13. `prune --dry-run`.
+14. `prune`.
+15. `history` still has both versions.
+16. The original save folders are unchanged (hashed before and after).
+
+Without `--detect`, steps 2 and 3 are left out (14 steps).
 
 The sandbox is deleted when everything passes, and kept when a step fails, or with `--keep`.
 
@@ -69,3 +77,9 @@ export FIREKEEPER_HOME=/tmp/fk-test-home
 For each game, note: the game, kind, Firekeeper version (commit), OS, result of the sandbox cycle, anything `saves preview` got wrong, and any issue found. Issues go to GitHub with the label `1.9`.
 
 Registry saves (`.reg` export under `<registry>`) are done together during this step on Windows and Wine; they are not covered by the sandbox cycle yet.
+
+## Results
+
+| Game | Kind | Commit | OS | Sandbox cycle | Preview | Issues |
+| --- | --- | --- | --- | --- | --- | --- |
+| Stardew Valley (Steam) | Native PC game | `db6b3a0` | Linux | 16/16 PASS, originals unchanged | Exact manifest match (`<xdgConfig>/StardewValley/Saves`, `<winAppData>` skipped); an empty farm folder correctly lists nothing | `steam_autocloud.vdf` was backed up (now skipped as store bookkeeping); "1 of them do not apply" wording (fixed) |
