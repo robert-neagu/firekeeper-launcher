@@ -5,6 +5,7 @@ mod commands;
 mod config;
 mod library;
 mod locations;
+mod prompt;
 mod tokens;
 
 use std::path::PathBuf;
