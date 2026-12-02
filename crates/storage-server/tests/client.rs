@@ -90,3 +90,22 @@ async fn an_unreachable_server_is_unavailable() {
     let err = storage.head(GameId::generate()).await.unwrap_err();
     assert!(matches!(err, Error::Unavailable(_)), "got {err:?}");
 }
+
+#[tokio::test]
+async fn a_soft_lock_names_the_other_device_but_never_blocks() {
+    let server = TestServer::start().await;
+    let (pc, pc_id, _) = server.device("pc").await;
+    let (deck, _, _) = server.device("deck").await;
+    let game = GameId::generate();
+
+    assert_eq!(pc.take_lock(game).await.unwrap(), None);
+    let other = deck.take_lock(game).await.unwrap().unwrap();
+    assert_eq!(other.device.to_string(), pc_id);
+    assert_eq!(other.name.as_deref(), Some("pc"));
+
+    // The PC's release does not drop the deck's lock.
+    pc.release_lock(game).await.unwrap();
+    assert!(pc.take_lock(game).await.unwrap().is_some());
+    pc.release_lock(game).await.unwrap();
+    assert_eq!(deck.take_lock(game).await.unwrap(), None);
+}

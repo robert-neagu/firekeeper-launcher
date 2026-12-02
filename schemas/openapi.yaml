@@ -177,6 +177,45 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/SaveVersion" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/games/{game}/lock:
+    post:
+      summary: Take the game's soft lock
+      description: |
+        Marks the game as being played on this device. Never refused: if
+        another device held the lock (and took it less than 12 hours ago),
+        it is named in `other` so the client can warn the user. Locks live
+        in memory and are forgotten on restart.
+      parameters:
+        - $ref: "#/components/parameters/Game"
+      responses:
+        "200":
+          description: The lock is now this device's.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [other]
+                properties:
+                  other:
+                    oneOf:
+                      - type: "null"
+                      - type: object
+                        required: [device, since]
+                        properties:
+                          device: { type: string, format: uuid }
+                          name: { type: [string, "null"] }
+                          since: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Release the game's soft lock
+      description: Releases the lock if this device holds it; otherwise does nothing.
+      parameters:
+        - $ref: "#/components/parameters/Game"
+      responses:
+        "204": { description: Released, or not held by this device. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/v1/games/{game}/commit:
     post:
       summary: Commit a version

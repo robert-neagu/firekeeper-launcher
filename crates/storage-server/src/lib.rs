@@ -4,6 +4,8 @@
 //! - [`ServerStorage`] implements the trait over the server's `/api/v1`
 //!   endpoints, streaming blobs in both directions.
 //! - [`pair`] exchanges a pairing code for a device token.
+//! - [`ServerStorage::take_lock`] and [`ServerStorage::release_lock`] mark a
+//!   game as being played on this device (soft locks: never blocking).
 //! - [`TokenStore`] keeps that token: [`KeyringTokenStore`] in the OS
 //!   keychain (Secret Service on Linux, Credential Manager on Windows),
 //!   [`MemoryTokenStore`] for tests.
@@ -13,7 +15,7 @@ mod token;
 use async_trait::async_trait;
 use firekeeper_core::{
     BlobStream, CommitOutcome, DeviceId, Error, GameId, Hash, Os, Result, SaveVersion,
-    StorageBackend, VersionId,
+    StorageBackend, Timestamp, VersionId,
 };
 use futures_util::TryStreamExt;
 use reqwest::{Response, StatusCode};
@@ -120,6 +122,48 @@ impl ServerStorage {
     fn post(&self, path: &str) -> reqwest::RequestBuilder {
         self.client.post(self.url(path)).bearer_auth(&self.token)
     }
+
+    /// Marks `game` as being played on this device. Returns the other
+    /// device that was playing it, if any, so the user can be warned; the
+    /// lock is taken either way.
+    pub async fn take_lock(&self, game: GameId) -> Result<Option<LockHolder>> {
+        #[derive(Deserialize)]
+        struct Answer {
+            other: Option<LockHolder>,
+        }
+        let response = self
+            .post(&format!("games/{game}/lock"))
+            .send()
+            .await
+            .map_err(transport)?;
+        let answer: Answer = ok(response).await?.json().await.map_err(transport)?;
+        Ok(answer.other)
+    }
+
+    /// Releases `game`'s lock if this device holds it.
+    pub async fn release_lock(&self, game: GameId) -> Result<()> {
+        let response = self
+            .client
+            .delete(self.url(&format!("games/{game}/lock")))
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .map_err(transport)?;
+        ok(response).await?;
+        Ok(())
+    }
+}
+
+/// The device that held a game's soft lock.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct LockHolder {
+    /// Its ID.
+    pub device: DeviceId,
+    /// Its name on the server, if it is still paired.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// When it started playing.
+    pub since: Timestamp,
 }
 
 fn client() -> Result<reqwest::Client> {
