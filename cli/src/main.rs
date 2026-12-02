@@ -6,6 +6,7 @@ mod config;
 mod library;
 mod locations;
 mod prompt;
+mod tokens;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -58,6 +59,32 @@ enum Command {
         /// (they are copied to the recovery folder first).
         #[arg(long)]
         yes: bool,
+    },
+    /// Pair this device with a Firekeeper server and back up there.
+    ///
+    /// The server's owner starts pairing and gets a 6-digit code. The
+    /// device token goes into the OS keychain, and config.toml is set to
+    /// use the server.
+    Pair {
+        /// The server's address, such as https://saves.example.com.
+        url: String,
+        /// The pairing code from the server's owner.
+        code: String,
+        /// The name this device gets on the server (default: its hostname).
+        #[arg(long)]
+        name: Option<String>,
+        /// Keep the device token in this file (owner-only) instead of the OS
+        /// keychain, for devices without one. Saved as [storage] token_file.
+        #[arg(long, value_name = "FILE")]
+        token_file: Option<PathBuf>,
+        /// Allow a plain http:// address that is not this computer. The
+        /// pairing code and token then travel unencrypted.
+        #[arg(long)]
+        insecure: bool,
+        /// Check the server is reachable and show what would change, without
+        /// using the code.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Undo a restore, using the recovery folder it printed.
     Undo {
@@ -185,9 +212,30 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err:#}");
+            if is_unauthorized(&err) {
+                eprintln!(
+                    "This device is no longer paired: the server rejected its token (the \
+                     device was revoked, or the server was reset). Ask the server owner for a \
+                     new pairing code and run `firekeeper pair <server url> <code>`."
+                );
+            }
             ExitCode::FAILURE
         }
     }
+}
+
+/// Whether the server rejected this device's token somewhere in `err`.
+fn is_unauthorized(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<firekeeper_core::Error>(),
+            Some(firekeeper_core::Error::Other(inner))
+                if matches!(
+                    inner.downcast_ref::<firekeeper_storage_server::ClientError>(),
+                    Some(firekeeper_storage_server::ClientError::Unauthorized)
+                )
+        )
+    })
 }
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
@@ -234,6 +282,22 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 yes,
             )
             .await
+        }
+        Command::Pair {
+            url,
+            code,
+            name,
+            token_file,
+            insecure,
+            dry_run,
+        } => {
+            let options = commands::pair::PairOptions {
+                name,
+                token_file,
+                insecure,
+                dry_run,
+            };
+            commands::pair::pair(&mut app, &url, &code, options).await
         }
         Command::Undo {
             recovery,

@@ -2,15 +2,17 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use firekeeper_core::{
     DeviceDirs, PathContext, RunnerConfig, SaveVersion, StorageBackend, VersionId,
 };
 use firekeeper_storage_local::LocalStorage;
+use firekeeper_storage_server::ServerStorage;
 
 use crate::config::{Config, StorageKind};
 use crate::library::{Library, LibraryGame, short_id};
 use crate::locations::Locations;
+use crate::tokens::TokenPlace;
 
 /// Shared state for one CLI run.
 pub struct App {
@@ -40,6 +42,26 @@ impl App {
                 let storage = LocalStorage::open(&path)
                     .with_context(|| format!("cannot open storage at {}", path.display()))?;
                 Ok(Box::new(storage))
+            }
+            StorageKind::Server => {
+                let Some(url) = self.config.storage.url.as_deref() else {
+                    bail!(
+                        "config.toml sets backend = \"server\" but no url; pair with \
+                         `firekeeper pair <server url> <code>`"
+                    );
+                };
+                let place = TokenPlace::choose(self.config.token_file()?);
+                place.announce();
+                let token = place.store().load(url).with_context(|| {
+                    format!("cannot read this device's token from {}", place.describe())
+                })?;
+                let Some(token) = token else {
+                    bail!(
+                        "this device is not paired with {url}; ask the server owner for a \
+                         pairing code and run `firekeeper pair {url} <code>`"
+                    );
+                };
+                Ok(Box::new(ServerStorage::new(url, token)?))
             }
         }
     }
