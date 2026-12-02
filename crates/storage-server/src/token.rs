@@ -9,8 +9,19 @@ use std::sync::Mutex;
 
 /// Errors from a token store.
 #[derive(Debug, thiserror::Error)]
-#[error("cannot use the keychain: {0}")]
+#[error("cannot use the token store: {0}")]
 pub struct TokenError(String);
+
+impl TokenError {
+    /// An error with this message, for other [`TokenStore`]s.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+fn keychain(err: impl std::fmt::Display) -> TokenError {
+    TokenError(format!("keychain: {err}"))
+}
 
 /// Stores one device token per server.
 pub trait TokenStore: Send + Sync {
@@ -44,7 +55,7 @@ impl KeyringTokenStore {
     }
 
     fn entry(&self, server: &str) -> Result<keyring::Entry, TokenError> {
-        keyring::Entry::new(&self.service, server).map_err(|e| TokenError(e.to_string()))
+        keyring::Entry::new(&self.service, server).map_err(keychain)
     }
 }
 
@@ -59,20 +70,18 @@ impl TokenStore for KeyringTokenStore {
         match self.entry(server)?.get_password() {
             Ok(token) => Ok(Some(token)),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(TokenError(e.to_string())),
+            Err(e) => Err(keychain(e)),
         }
     }
 
     fn save(&self, server: &str, token: &str) -> Result<(), TokenError> {
-        self.entry(server)?
-            .set_password(token)
-            .map_err(|e| TokenError(e.to_string()))
+        self.entry(server)?.set_password(token).map_err(keychain)
     }
 
     fn delete(&self, server: &str) -> Result<(), TokenError> {
         match self.entry(server)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(TokenError(e.to_string())),
+            Err(e) => Err(keychain(e)),
         }
     }
 }
