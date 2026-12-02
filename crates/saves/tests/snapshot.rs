@@ -337,3 +337,29 @@ fn diff_against_nothing_adds_everything() {
     assert_eq!(d.added.len(), 2);
     assert!(diff(&files, &files).is_empty());
 }
+
+#[test]
+fn store_bookkeeping_files_are_skipped_and_reported() {
+    let home = tempfile::tempdir().unwrap();
+    write(&home.path().join("saves/slot1.sav"), "progress");
+    write(
+        &home.path().join("saves/steam_autocloud.vdf"),
+        "\"steam_autocloud.vdf\"",
+    );
+    write(
+        &home.path().join("saves/farm/STEAM_AUTOCLOUD.VDF"),
+        "any case",
+    );
+
+    let report = run(&spec(&["<home>/saves"]), home.path());
+
+    assert_eq!(listed(&report), [pair("<home>/saves", "slot1.sav")]);
+    let skipped: Vec<_> = report
+        .skipped
+        .iter()
+        .filter(|s| s.reason == SkipReason::StoreMetadata)
+        .map(|s| s.path.clone().unwrap())
+        .collect();
+    assert_eq!(skipped.len(), 2);
+    assert!(skipped.contains(&home.path().join("saves/steam_autocloud.vdf")));
+}

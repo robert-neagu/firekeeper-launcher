@@ -94,7 +94,9 @@ Save locations are stored as portable *templates* such as `<xdgData>/Lantern` or
 Looks the title up in the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), a community list of save locations built from PCGamingWiki. The manifest is downloaded on first use and refreshed weekly.
 
 - An exact match (ignoring case, punctuation and ™) is used directly.
-- Otherwise similar titles are listed and you pick one. When not on a terminal, choose with `--pick N`.
+- Otherwise similar titles are listed. **A similar name can be a different game** ("Sky Reaper" for "Sky Recomp", "Half-Life" for "Half-Life 2"), so check it. You pick one by number (with a single candidate there is nothing to pick); Firekeeper then shows that entry's save locations and asks `Use these for "<title>"? [y/N]`. Only `y` or `yes` goes ahead; anything else, including an empty line, cancels.
+- With `--pick N`, candidate N is used without asking, with a reminder to check `saves preview`. When not on a terminal, `--pick` is required.
+- Don't paste several commands after a `saves detect` that may ask: the next pasted line is read as the answer. That cancels safely, but use `--pick N` in scripts and pasted command lists.
 
 | Option | Meaning |
 | --- | --- |
@@ -131,7 +133,7 @@ Saved. Check the files with `firekeeper saves preview`.
 
 ### `saves preview <game>`
 
-Lists the files a backup would include, and anything skipped (missing folders, locations that do not apply on this PC, symlinks, leftovers of an interrupted restore). Read-only.
+Lists the files a backup would include, and anything skipped (missing folders, locations that do not apply on this PC, symlinks, leftovers of an interrupted restore, and Steam Cloud's `steam_autocloud.vdf`, which is never synced). Read-only.
 
 ```console
 $ firekeeper saves preview "Lantern Keeper"
