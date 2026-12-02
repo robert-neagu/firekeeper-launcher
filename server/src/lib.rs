@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod locks;
 pub mod maintenance;
 pub mod storage;
 
@@ -105,6 +106,7 @@ pub async fn open_with(data_dir: &Path, options: &Options) -> Result<Server, Sta
         storage: storage.clone(),
         auth: Arc::new(auth),
         insecure_local,
+        locks: Arc::new(locks::Locks::default()),
     };
     Ok(Server {
         router: api::router(state),
