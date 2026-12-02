@@ -9,6 +9,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 
 ### Added
 
+- Undo refuses `recovery.json` entries whose target or root has `.` or `..` components.
 - Retention: `firekeeper prune [game] [--dry-run]` deletes old versions and recovery folders per `[retention]` and `[recovery]` in `config.toml` (`saves::retention`).
 - `restore` asks before replacing changes that were never backed up (`--yes` when not on a terminal); `undo --force` for recovery folders outside the recovery root or files outside the current save locations; `restore` removes leftovers of an interrupted restore.
 - The `firekeeper` CLI (`firekeeper-cli`): `game add|list|remove`, `saves detect|set|preview`, `backup`, `restore`, `undo`, `history`, `pin`, `unpin`, with `--dry-run` on every command that changes files. `config.toml` and `library.json`.
