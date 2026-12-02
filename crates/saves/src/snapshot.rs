@@ -102,6 +102,9 @@ pub enum SkipReason {
     /// A file a game store keeps for its own cloud sync, such as Steam's
     /// `steam_autocloud.vdf`. Not a save, so never synced or restored.
     StoreMetadata,
+    /// A file in a save folder that the spec's include or exclude patterns
+    /// leave out.
+    Excluded,
 }
 
 /// Something the scan did not include, for the preview.
@@ -168,6 +171,14 @@ pub fn scan(
     for template in &spec.paths {
         scanner.scan_template(template, ctx)?;
     }
+    // A file that one spec path leaves out may still come in through
+    // another; then it is not skipped. Report each excluded file once.
+    let seen = &scanner.seen;
+    let mut excluded = HashSet::new();
+    scanner.skipped.retain(|s| match (&s.reason, &s.path) {
+        (SkipReason::Excluded, Some(path)) => !seen.contains(path) && excluded.insert(path.clone()),
+        _ => true,
+    });
 
     let mut files = Vec::with_capacity(scanner.found.len());
     let mut disk_paths = Vec::with_capacity(scanner.found.len());
@@ -401,8 +412,12 @@ impl Scanner<'_> {
             self.skip(root, Some(path.to_path_buf()), SkipReason::StoreMetadata);
             return Ok(());
         }
+        if self.seen.contains(path) {
+            return Ok(());
+        }
         let relative = relative_string(base_dir, path)?;
-        if !self.filter.matches(&relative) || self.seen.contains(path) {
+        if !self.filter.matches(&relative) {
+            self.skip(root, Some(path.to_path_buf()), SkipReason::Excluded);
             return Ok(());
         }
         let rel_path = RelPath::new(relative).map_err(|source| SnapshotError::UnsafeName {

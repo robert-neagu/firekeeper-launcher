@@ -392,7 +392,11 @@ pub async fn undo(app: &App, recovery: &str, dry_run: bool, force: bool) -> Resu
         eprintln!("warning: the files cannot be checked against the game's save locations");
     }
 
-    println!("{} ({}):", info.reason, info.created_at);
+    let what = match info.version {
+        Some(version) => format!("Restore of version {}", short_version(version)),
+        None => info.reason.clone(),
+    };
+    println!("{what} ({}):", info.created_at);
     for path in &info.restores {
         println!("  put back  {}", path.display());
     }
