@@ -134,15 +134,18 @@ fn store_spec(app: &mut App, query: &str, spec: SaveSpec) -> Result<()> {
         println!("  exclude {}", glob.as_str());
     }
     if !resolved.not_applicable.is_empty() {
-        println!(
-            "{} of them do not apply on this device (another OS or no install folder).",
-            resolved.not_applicable.len()
-        );
+        println!("{}", not_applicable_line(resolved.not_applicable.len()));
     }
     game.game.save_spec = Some(spec);
     app.library.save()?;
     println!("Saved. Check the files with `firekeeper saves preview`.");
     Ok(())
+}
+
+/// The line under the save locations saying how many do not apply here.
+fn not_applicable_line(count: usize) -> String {
+    let verb = if count == 1 { "does" } else { "do" };
+    format!("{count} of them {verb} not apply on this device (another OS or no install folder).")
 }
 
 /// `saves preview`.
@@ -192,4 +195,15 @@ pub fn preview(app: &App, query: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not_applicable_line;
+
+    #[test]
+    fn not_applicable_line_agrees_with_its_count() {
+        assert!(not_applicable_line(1).starts_with("1 of them does not apply"));
+        assert!(not_applicable_line(2).starts_with("2 of them do not apply"));
+    }
 }

@@ -31,3 +31,7 @@ Breaking changes to traits in `firekeeper-core` are always listed.
 - `Event` and `SyncResult` are `#[non_exhaustive]`, so new events can be added without a breaking change.
 - Module traits `StorageBackend`, `SaveLocator`, `CatalogSource` and `Runner`, the `Registry`, the `EventBus` and in-memory fakes in `firekeeper_core::testing` (feature `testing`).
 - CI on GitHub Actions: formatting, clippy and tests on Linux and Windows, plus a minimum-Rust-version check.
+
+### Fixed
+
+- `saves detect`/`saves set`: "1 of them does not apply" (singular).
