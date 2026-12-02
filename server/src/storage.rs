@@ -1,7 +1,12 @@
 //! The server's [`StorageBackend`]: versions in SQLite, blobs as files.
 //!
-//! Blobs live at `<data>/blobs/ab/cd/<hash>`, uncompressed for now. Uploads
-//! go to `<data>/tmp/` first, are hash-checked, then renamed into place.
+//! Blobs live at `<data>/blobs/ab/cd/<hash>.zst`, zstd-compressed. Uploads
+//! are compressed into `<data>/tmp/` while their uncompressed bytes are
+//! hashed, then renamed into place; downloads are decompressed on the fly,
+//! so the API and every hash stay about the uncompressed contents. A blob
+//! stored without the suffix (by a server from before compression) is
+//! served as it is. The suffix, not the content, says which form a file is,
+//! because a save file may itself start like a zstd frame.
 //! Commits, pins and deletes are serialised by a lock, since the server is
 //! one process.
 
@@ -10,19 +15,29 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
+use async_compression::Level;
+use async_compression::tokio::bufread::ZstdDecoder;
+use async_compression::tokio::write::ZstdEncoder;
 use async_trait::async_trait;
 use firekeeper_core::{
     BlobStream, CommitOutcome, Error, GameId, Hash, Result, SaveVersion, StorageBackend, VersionId,
 };
 use sqlx::{Row, SqlitePool};
 use tokio::fs;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
 /// Default time an unreferenced blob is kept before cleanup removes it.
 pub const DEFAULT_GRACE_PERIOD: Duration = Duration::from_secs(60 * 60);
 
 const CHUNK: usize = 64 * 1024;
+
+/// zstd level for stored blobs: zstd's default, fast and a good ratio for
+/// typical save files.
+const ZSTD_LEVEL: i32 = 3;
+
+/// File name suffix of compressed blobs.
+const ZSTD_SUFFIX: &str = ".zst";
 
 /// Versions in SQLite and blobs on disk, for one user.
 pub struct SqliteStorage {
@@ -81,13 +96,27 @@ impl SqliteStorage {
             .collect()
     }
 
+    /// Where a blob is stored (compressed).
     fn blob_path(&self, hash: &Hash) -> PathBuf {
+        let mut path = self.legacy_blob_path(hash).into_os_string();
+        path.push(ZSTD_SUFFIX);
+        PathBuf::from(path)
+    }
+
+    /// Where a server from before compression stored a blob, uncompressed.
+    fn legacy_blob_path(&self, hash: &Hash) -> PathBuf {
         let hex = hash.to_hex();
         self.data_dir
             .join("blobs")
             .join(&hex[0..2])
             .join(&hex[2..4])
             .join(hex)
+    }
+
+    /// Whether the blob is stored, in either form.
+    async fn has_blob(&self, hash: &Hash) -> Result<bool> {
+        Ok(fs::try_exists(self.blob_path(hash)).await?
+            || fs::try_exists(self.legacy_blob_path(hash)).await?)
     }
 
     fn tmp_path(&self) -> PathBuf {
@@ -167,7 +196,7 @@ impl StorageBackend for SqliteStorage {
     async fn missing_blobs(&self, hashes: &[Hash]) -> Result<Vec<Hash>> {
         let mut missing = Vec::new();
         for hash in hashes {
-            if !fs::try_exists(self.blob_path(hash)).await? {
+            if !self.has_blob(hash).await? {
                 missing.push(*hash);
             }
         }
@@ -177,7 +206,8 @@ impl StorageBackend for SqliteStorage {
     async fn put_blob(&self, hash: Hash, mut data: BlobStream) -> Result<()> {
         let tmp = self.tmp_path();
         let result = async {
-            let mut file = fs::File::create(&tmp).await?;
+            let file = fs::File::create(&tmp).await?;
+            let mut encoder = ZstdEncoder::with_quality(file, Level::Precise(ZSTD_LEVEL));
             let mut hasher = blake3::Hasher::new();
             let mut buf = vec![0u8; CHUNK];
             loop {
@@ -186,9 +216,10 @@ impl StorageBackend for SqliteStorage {
                     break;
                 }
                 hasher.update(&buf[..n]);
-                file.write_all(&buf[..n]).await?;
+                encoder.write_all(&buf[..n]).await?;
             }
-            file.sync_all().await?;
+            encoder.shutdown().await?;
+            encoder.into_inner().sync_all().await?;
             let actual = Hash::from_bytes(*hasher.finalize().as_bytes());
             if actual != hash {
                 return Err(Error::InvalidData(format!(
@@ -196,7 +227,7 @@ impl StorageBackend for SqliteStorage {
                 )));
             }
             let target = self.blob_path(&hash);
-            if fs::try_exists(&target).await? {
+            if self.has_blob(&hash).await? {
                 return Ok(());
             }
             if let Some(parent) = target.parent() {
@@ -214,6 +245,11 @@ impl StorageBackend for SqliteStorage {
 
     async fn get_blob(&self, hash: Hash) -> Result<BlobStream> {
         match fs::File::open(self.blob_path(&hash)).await {
+            Ok(file) => return Ok(Box::pin(ZstdDecoder::new(BufReader::new(file)))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+        match fs::File::open(self.legacy_blob_path(&hash)).await {
             Ok(file) => Ok(Box::pin(file)),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 Err(Error::NotFound(format!("blob {hash}")))
@@ -349,6 +385,7 @@ impl StorageBackend for SqliteStorage {
                 let hash: Option<Hash> = path
                     .file_name()
                     .and_then(|n| n.to_str())
+                    .map(|n| n.strip_suffix(ZSTD_SUFFIX).unwrap_or(n))
                     .and_then(|n| n.parse().ok());
                 let Some(hash) = hash else { continue };
                 if !referenced.contains(&hash) && self.past_grace(&path).await? {
